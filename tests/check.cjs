@@ -375,8 +375,10 @@ const wake = async () => {
   qs('[data-action="testRoute"][data-v="1"]').click();
   click("startCheck");
   await wake();
-  testCode = prompts.at(-1).split("\n").at(-1);
+  testCode = '<!-- daybreak-usage {"input_tokens":8} -->\n' +
+    prompts.at(-1).split("\n").at(-1);
   await poll();
+  assert.equal(cache.ledger.at(-1).tokens, null);
   assert.equal(cache.checks[1].state, "passed");
   console.log(
     "PASS: sync pauses, distinct folder bindings, correct context, wrong and matching challenge replies",
