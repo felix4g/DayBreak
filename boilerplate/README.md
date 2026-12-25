@@ -13,6 +13,8 @@ This template is direction-agnostic. It also runs live as the DayBreak app in th
 | Claude Code | Engineer / reviewer | Building software, code review, infrastructure |
 | Founder (human) | Director | Sets direction, approves final output, owns taste and budget |
 
+Authority order (approved by Liang, CEO, 2026-12-25): the founder is above all. Among the AI seats: 1. Claude Code (plans + reviews; gatekeeper) · 2. Optimus/Muse (coordinator/chief of staff) · 3. Codex (builder) · 4. Grok (research/ideas; approves nothing). The reviewer is never the builder.
+
 ## Start a new direction (5 minutes)
 1. Copy `templates/direction-brief.md` to `projects/<name>/brief.md`.
 2. Fill in: what we're making, for whom, what done looks like, budget, deadline.

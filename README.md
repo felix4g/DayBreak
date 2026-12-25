@@ -9,6 +9,8 @@ A clean, reusable, direction-agnostic multi-AI boilerplate and infrastructure ba
 | Muse | Meta Muse (Optimus) | Creative director / chief of staff | Official app, private synced folder |
 | Codex | ChatGPT / Codex | Engineer | Local CLI on this Mac |
 
+Authority (approved by Liang, CEO, 2026-12-25): Liang is above all — direction, budget, final approval. Among the AI seats: 1. Claude (plans + reviews; gatekeeper) · 2. Optimus/Muse (coordinator/chief of staff) · 3. Codex (builder) · 4. Grok Bot (research/ideas; approves nothing). The reviewer is never the builder.
+
 The native Objective-C backend lives in [macos/Daybreak.m](macos/Daybreak.m). The UI and 3D scene live in [ui](ui). WebKit loads a self-contained page. No web server or Daybreak account is required. Daybreak never silently substitutes another model: rerouting happens only inside a run the founder approved, and every handoff is announced in the groupchat.
 
 ## Run on a Mac
