@@ -161,6 +161,8 @@ const todayRows = () => {
 };
 function liveStatus(i) {
   if (spent(limits[i])) return ["Out of usage", "warn"];
+  if (inMeeting(i) && chatRoom().meeting?.ticket)
+    return ["Waiting for reply", "now"];
   if (inMeeting(i) || running.has("chat-" + i)) return ["Working", "busy"];
   if (project?.tasks.some((t) => deskOf(t) === i && t.ticket && !t.answer))
     return ["Waiting for reply", "now"];
@@ -2067,8 +2069,8 @@ function renderChat() {
       const [status, cls] = liveStatus(i);
       const usage =
         rows[i].total != null
-          ? number(rows[i].total) + " tok today"
-          : "usage unreported";
+          ? number(rows[i].total) + " tokens"
+          : "Usage unknown";
       return (
         '<button data-action="mention" data-v="' +
         i +
@@ -2089,13 +2091,11 @@ function renderChat() {
         cls +
         '">' +
         esc(status) +
-        "</small><small>" +
-        esc(usage) +
-        "</small><small>" +
-        esc(spent(limits[i]) ? "" : leftText(i) || "usage left unknown") +
-        "</small><small>" +
-        esc(subTeams[i].join(" + ")) +
-        "</small></button>"
+        "</small>" +
+        (spent(limits[i])
+          ? ""
+          : "<small>" + esc(leftText(i) || usage) + "</small>") +
+        "</button>"
       );
     })
     .join("");
