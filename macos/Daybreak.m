@@ -33,6 +33,7 @@ static BOOL confirmQuit(void){
     return [alert runModal]==1001;
 }
 static NSString *folderFor(NSInteger n){ return [prefs stringForKey:key(@"folder",n)]; }
+#include "Workspace.h"
 static NSString *apiKey(NSInteger n){return env(n==1?@"XAI_API_KEY":@"MODEL_API_KEY");}
 static NSString *cliName(NSInteger n){return n==0?@"claude":@"codex";}
 static NSArray *binPaths(void){
@@ -62,7 +63,10 @@ static NSString *mode(NSInteger n){
     if([env(@"DAYBREAK_MODEL_APIS") isEqualToString:@"1"] && apiKey(n).length)return @"api";
     return @"manual";
 }
-static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString **err){
+// access is empty for an isolated text turn, or read / edit in the workspace.
+static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err){
+    NSString *shared=nil;BOOL edit=[access isEqualToString:@"edit"];
+    if(access.length && !(shared=workspacePath())){*err=@"The shared workspace is unavailable. Choose it again in Connections.";return nil;}
     NSString *cmd=findCLI(n);
     if(!cmd){*err=@"The command-line tool could not be found. Check Connections.";return nil;}
     NSString *tmp=join(NSTemporaryDirectory(),[NSUUID UUID].UUIDString);
@@ -80,8 +84,9 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString **err)
         NSFileHandle *output=[NSFileHandle fileHandleForWritingAtPath:dest];
         if(!input||!output){*err=@"Could not access the request files.";return nil;}
         NSTask *cli=[NSTask new];cli.executableURL=[NSURL fileURLWithPath:cmd];
-        cli.currentDirectoryURL=[NSURL fileURLWithPath:wd];
+        cli.currentDirectoryURL=[NSURL fileURLWithPath:shared?:wd];
         if(probe)cli.arguments=n==0?@[@"auth",@"status"]:@[@"login",@"status"];
+        else if(shared)cli.arguments=workspaceArguments(n,edit);
         else cli.arguments=n==0?
            @[@"-p",@"--output-format",@"json",@"--tools",@"",@"--strict-mcp-config",@"--no-session-persistence"]:
            @[@"exec",@"--json",@"--ephemeral",@"--skip-git-repo-check",@"--sandbox",@"read-only",@"--ignore-user-config",@"-"];
@@ -93,7 +98,7 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString **err)
         cli.environment=e;cli.standardInput=input;cli.standardOutput=output;cli.standardError=[NSFileHandle fileHandleWithNullDevice];
         BOOL launched=[cli launchAndReturnError:NULL];[input closeFile];[output closeFile];
         if(!launched){*err=@"Could not launch the tool. Check the installation and sign in.";return nil;}
-        int remaining=probe?120:3000;
+        int remaining=probe?120:shared?18000:3000;
         while(cli.isRunning && remaining-->0) usleep(100000);
         if(cli.isRunning){
             [cli terminate];*err=@"The tool took too long to reply. Check its sign-in or use an app handoff.";return nil;
@@ -207,7 +212,7 @@ static NSDictionary *connection(NSInteger n){
     }
     if([kind isEqualToString:@"cli"]){
         NSString *error=nil;
-        if(callCLI(n,YES,@"",&error))return @{@"mode":kind,@"label":n==0?@"Claude Code":@"Codex CLI",
+        if(callCLI(n,YES,@"",@"",&error))return @{@"mode":kind,@"label":n==0?@"Claude Code":@"Codex CLI",
            @"info":@"Signed in on this Mac. Daybreak uses the installed tool and its existing plan limits."};
         return @{@"mode":@"manual",@"label":@"Sign-in unverified",@"info":n==0?@"Sign in to Claude Code and check connections again.":@"Sign in to the Codex CLI and check connections again."};
     }
@@ -230,7 +235,9 @@ static void reportConnections(Reply reply){
             }
         });
     }
-    dispatch_group_notify(grp,dispatch_get_main_queue(),^{reply([reports copy],nil);});
+    dispatch_group_notify(grp,dispatch_get_main_queue(),^{
+        reports[@"workspace"]=workspaceInfo();reply([reports copy],nil);
+    });
 }
 static NSDictionary *dispatchFile(NSInteger n,NSString *prompt,NSString **error){
     NSString *folder=folderFor(n);char ticket[29];unsigned char idBytes[14];arc4random_buf(idBytes,14);
@@ -396,6 +403,20 @@ static BOOL allowedURL(NSString *s){
         if(!pairDrive(&err)){reply(nil,err);return;}
         reportConnections(reply);return;
     }
+    if([action isEqual:@"workspace"]){
+        NSString *op=str(p[@"op"]),*err=nil;
+        if([op isEqual:@"show"]){
+            NSString *path=workspacePath();
+            if(path && [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]])reply([NSDictionary dictionary],nil);
+            else reply(nil,@"The shared workspace is unavailable. Choose it again.");
+            return;
+        }
+        if(jobs){reply(nil,@"Wait for active work to finish.");return;}
+        if([op isEqual:@"clear"]){[prefs removeObjectForKey:@"workspace"];[prefs removeObjectForKey:@"workspace-id"];}
+        else if(![op isEqual:@"choose"]){reply(nil,@"Invalid workspace request.");return;}
+        else if(!chooseWorkspace(&err)){reply(nil,err);return;}
+        reportConnections(reply);return;
+    }
     if(![p[@"seat"] isKindOfClass:[NSNumber class]]){reply(nil,@"Select a desk.");return;}
     NSInteger n=[p[@"seat"] integerValue];
     if(n<0||n>=4){reply(nil,@"Invalid desk.");return;}
@@ -453,6 +474,21 @@ static BOOL allowedURL(NSString *s){
         reply(nil,@"Check the assignment and selected connection.");return;
     }
     if(active[n]){reply(nil,@"That desk is already running.");return;}
+    NSString *access=str(p[@"access"]);
+    if(access.length){
+        NSString *current=workspaceInfo()[@"id"];
+        if(![kind isEqual:@"cli"] || (![access isEqual:@"read"]&&![access isEqual:@"edit"]) ||
+           !current.length || ![current isEqual:p[@"workspace"]]){
+            reply(nil,@"The shared workspace changed. Review it in Connections and start again.");return;
+        }
+        // One local agent changes files at a time.
+        static BOOL editing=NO;
+        if([access isEqual:@"edit"]){
+            if(editing){reply(nil,@"Another agent is working in the shared workspace. Try again when it finishes.");return;}
+            editing=YES;Reply done=reply;
+            reply=^(id value,NSString *problem){editing=NO;done(value,problem);};
+        }
+    }
     active[n]=YES;jobs++;
     if([kind isEqual:@"api"]){[self sendModel:n prompt:prompt reply:reply];return;}
     dispatch_async(dispatch_get_global_queue(0,0),^{
@@ -461,7 +497,7 @@ static BOOL allowedURL(NSString *s){
             @try{
                 if([kind isEqual:@"folder"])result=dispatchFile(n,prompt,&error);
                 else {
-                    NSString *output=callCLI(n,NO,prompt,&error);
+                    NSString *output=callCLI(n,NO,prompt,access,&error);
                     if(!error)result=cliReply(n,output,&error);
                 }
             }@catch(id e){error=@"The task could not be completed. Check the selected tool in Connections.";}

@@ -16,7 +16,9 @@ let useFolders = false,
   prompts = [],
   replySeat = 0,
   testCode = "",
-  collected = null;
+  collected = null,
+  team = null,
+  requests = [];
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -44,8 +46,12 @@ const calls = async ({ action, params }) => {
       return {};
     case "import":
       return { body: oldfile };
+    case "workspace":
+      team =
+        params.op === "choose" ? { id: "w" + requests.length, name: "Shop" } : null;
+      return calls({ action: "status", params: {} });
     case "status":
-      return ["cli", "manual", "manual", "cli"].map((mode, i) => ({
+      return Object.assign(["cli", "manual", "manual", "cli"].map((mode, i) => ({
         mode:
           mode === "cli"
             ? mode
@@ -57,7 +63,7 @@ const calls = async ({ action, params }) => {
         label: "Test " + i,
         binding: "folder" + i,
         folder: "Team " + i,
-      }));
+      })), { workspace: team || {} });
     case "collect":
       assert.equal(params.binding, "folder" + params.seat);
       assert.equal(params.ticket, "ticket" + params.seat);
@@ -67,6 +73,7 @@ const calls = async ({ action, params }) => {
         : {};
     case "run":
       orders.push(params.seat);
+      requests.push(params);
       prompts.push(params.prompt);
       if (params.mode === "folder") {
         assert.equal(params.binding, "folder" + params.seat);
@@ -426,6 +433,77 @@ const wake = async () => {
   await wake();
   assert.equal(cache.threads[cache.current].meeting.error, "");
   console.log("PASS: a skipped speaker cannot fail the next turn");
+  app.window.close();
+  // One shared workspace for the whole team.
+  cache = {};
+  collected = null;
+  useFolders = false;
+  testReply = true;
+  orders = [];
+  requests = [];
+  app = run();
+  await wake();
+  const say = async (text) => {
+    qs("#say").value = text;
+    qs("#say").dispatchEvent(new app.window.Event("input"));
+    click("sendChat");
+    const review = qs("#modal").textContent;
+    click("confirmChat");
+    await wake();
+    await wake();
+    return review;
+  };
+  assert(qs("#workRow").hidden);
+  assert(!(await say("@Codex hello")).includes("create, change and delete"));
+  assert.equal(requests.at(-1).access, undefined);
+  assert(requests.at(-1).prompt.includes("discussion only"));
+  click("connect", "nav ");
+  click("workspace");
+  await wake();
+  assert(qs("#workspaceCard").textContent.includes("Shop"));
+  click("close");
+  assert(!qs("#workRow").hidden);
+  requests = [];
+  assert((await say("@all Build a shop page")).includes("create, change and delete"));
+  assert.deepEqual(
+    requests.map((r) => [r.seat, r.access, r.workspace]),
+    [
+      [0, "edit", team.id],
+      [1, undefined, undefined],
+      [2, undefined, undefined],
+      [3, "edit", team.id],
+      [0, "edit", team.id],
+    ],
+  );
+  assert(requests.every((r) => r.prompt.includes("“Shop”")));
+  assert(requests.every((r) => !r.prompt.includes("discussion only")));
+  qs("#workMode").checked = false;
+  await say("@Claude just talk");
+  assert.equal(requests.at(-1).access, undefined);
+  requests = [];
+  orders = [];
+  click("exitChat");
+  qs("#brief").value = "Build a shop page";
+  click("assign");
+  await wake();
+  click("run");
+  assert(qs("#modal").textContent.includes("create, change and delete"));
+  click("confirmRun");
+  await wake();
+  await wake();
+  assert.deepEqual(
+    requests.map((r) => [r.seat, r.access]),
+    [
+      [0, "read"],
+      [1, undefined],
+      [2, undefined],
+      [3, "edit"],
+      [0, "edit"],
+    ],
+  );
+  assert(requests[3].prompt.includes("real files in the shared workspace"));
+  assert(!requests[3].prompt.includes("Do not send messages, run commands"));
+  console.log("PASS: agents share one workspace with the reviewed access");
   app.window.close();
 })().catch((e) => {
   console.error(e);

@@ -113,6 +113,7 @@
             <option value="2">Muse · Design</option><option value="3">Codex · Engineering</option>
           </select>
           <textarea aria-label="Message team" id="say" maxlength="3000" rows="2" placeholder="Message everyone or start with @Claude…"></textarea>
+          <label id="workRow" hidden><input type="checkbox" id="workMode" checked /><span>Work on files in <strong id="workName"></strong></span></label>
           <small id="chatHint"></small>
           <div class="between"><button class="flat tiny" data-action="mention" data-v="team">Everyone</button><button class="primary" data-action="sendChat"><i data-lucide="send"></i>Review &amp; send</button></div>
         </div>

@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node scripts/bundle.mjs",
     "test": "npm run build && node --test --test-reporter=spec tests/bridge.test.mjs && node tests/check.cjs",
-    "mac": "bash scripts/mac.sh"
+    "mac": "bash scripts/mac.sh",
+    "test:native": "bash scripts/native-test.sh"
   },
   "devDependencies": {
     "esbuild": "0.25.12",

@@ -1375,3 +1375,22 @@ body:has(dialog[open]) {
     display: none;
   }
 }
+#workRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+#workRow[hidden] {
+  display: none;
+}
+#workRow input {
+  width: auto;
+  margin: 0;
+}
+#workRow span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
