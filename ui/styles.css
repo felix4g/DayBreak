@@ -1589,3 +1589,12 @@ body:has(dialog[open]) {
 #setupBar[hidden] {
   display: none;
 }
+
+/* Keep the view controls clear of the team board on smaller windows. */
+@media (min-width: 681px) and (max-width: 1180px) {
+  .dock {
+    left: auto;
+    right: 74px;
+    transform: none;
+  }
+}
