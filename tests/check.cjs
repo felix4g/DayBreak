@@ -146,6 +146,7 @@ function run() {
       w.pollers = [];
       w.setInterval = (fn, ms) => {
         if (ms === 4600) w.pollers.push(fn);
+        if (ms === 30000) w.pollUsage = fn;
       };
       w.webkit = { messageHandlers: { daybreak: { postMessage: calls } } };
       w.HTMLDialogElement.prototype.showModal = function () {
@@ -305,10 +306,22 @@ const wake = async () => {
   assert(qs("#messages").textContent.includes("Plan a field trial"));
   assert.equal(cache.ledger.length, before);
   qs("#audience").value = "2";
+  const todayBefore = qs("#tokenToday").title;
   qs("#say").value = "Suggest a color";
   click("sendChat");
   confirm();
+  click("usage");
+  qs('#usage [data-v="today"]').click();
+  qs("#modal details").open = true;
   await wake();
+  assert.notEqual(qs("#tokenToday").title, todayBefore);
+  assert.equal(qs("#usage").dataset.scope, "today");
+  assert.equal(qs("#modal details").open, true);
+  const todayTotal = cache.ledger.filter(e =>
+    new Date(e.at).toDateString() === new Date().toDateString()
+  ).reduce((sum, e) => sum + (e.tokens?.total ?? 0), 0);
+  assert.equal(qs("#tokenTotal").textContent, todayTotal.toLocaleString());
+  click("close");
   assert.deepEqual(orders, [0, 1, 2, 3, 0, 2]);
   assert.equal(cache.ledger.length, before + 1);
   console.log(
@@ -590,6 +603,20 @@ const wake = async () => {
   click("usage");
   assert(qs("#usage").textContent.includes("80% left"));
   assert(qs("#usage").textContent.includes("has not reported plan usage left"));
+  // Plan readings can change while the panel stays open. A poll must not
+  // launch another AI request, erase local counts or change the filter.
+  await wake();
+  const countBefore = qs("#tokenTotal").textContent;
+  plan[0] = plenty(25);
+  await app.window.pollUsage();
+  assert(qs("#usage").textContent.includes("75% left"));
+  assert(qs("#chatPeople").textContent.includes("75% left"));
+  plan[0] = plenty(20);
+  app.window.dispatchEvent(new app.window.Event("focus"));
+  await wake();
+  assert(qs("#usage").textContent.includes("80% left"));
+  assert.equal(qs("#tokenTotal").textContent, countBefore);
+  assert.deepEqual(orders, [3, 0]);
   app.window.close();
   // Codex runs out in the build. Claude builds, so another desk reviews.
   await fresh();
@@ -885,13 +912,31 @@ const wake = async () => {
   click("resumeChat");
   for (let n = 0; n < 4; n++) await wake();
   assert(orders.includes(0), "Claude closes without the slow apps");
-  collected = ({ seat }) => ({ answer: "Late " + seat });
+  click("usage");
+  assert(qs("#usage").textContent.includes("Waiting · count pending"));
+  const priorTotal = Number(qs("#tokenTotal").textContent);
+  const priorCount = cache.ledger.length;
+  collected = ({ seat }) => ({
+    answer: (seat === 1
+      ? '<!-- daybreak-usage {"input_tokens":18,"output_tokens":7,"plan_used_percent":31} -->\n'
+      : "") + "Late " + seat,
+  });
   await nextPoll();
   assert(cache.threads.general.feed.some((m) => m.text === "Late 1"));
+  assert.equal(qs("#tokenTotal").textContent, String(priorTotal + 25));
+  assert(qs("#usage").textContent.includes("69% left"));
+  assert(qs("#usage").textContent.includes("Unreported"));
+  assert(!qs("#usage").textContent.includes("count pending"));
+  await nextPoll();
+  assert.equal(cache.ledger.length, priorCount + 2);
+  assert.equal(qs("#tokenTotal").textContent, String(priorTotal + 25));
+  click("close");
+  console.log("PASS: live plan refresh, folder counts, missing usage and repeat polls");
   assert(!cache.threads.general.meeting);
   click("connect", "nav ");
   click("wakeSetup");
   assert(qs("#guide").textContent.includes("reply_file"));
+  assert(qs("#guide").textContent.includes("daybreak-usage"));
   qs("#wakeUrl").value = "https://example.grok.com/hook";
   qs("#wakeKey").value = "k-secret";
   click("saveWake");
