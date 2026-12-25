@@ -17,7 +17,7 @@ test("Claude plans and reviews, Grok and Muse work concurrently, Codex builds", 
   );
 });
 test("bridge contract keeps folder binding and provider usage fields", () => {
-  assert.match(native, /@"--output-format",@"json"/);
+  assert.match(native, /@"--output-format",@"stream-json"/);
   assert.match(native, /@"exec",@"--json"/);
   assert.match(native, /@"turn.completed"/);
   assert.match(ui, /binding: available\[n\]\?\.binding/);
@@ -181,7 +181,7 @@ test("only founder prefixes choose who speaks in the shared room", () => {
   assert.equal(recipients("@Muse, @Claude @muse hi", "team"), "2,0");
   assert.equal(recipients("@Grok Bot @codex help", "team"), "1,3");
   assert.equal(recipients("@Unknown hello", "team"), null);
-  assert.equal(recipients("Please quote @Codex", "1"), "3");
+  assert.equal(recipients("Please quote @Codex", "1"), "1");
   assert.equal(recipients("email@company.org", "team"), "team");
   assert(
     !agenda(null, [], {
@@ -228,43 +228,64 @@ test("restoring an old workspace cannot replay jobs, roll back usage or resume a
 });
 
 import {
-  detectExhaustion,
-  chooseSeat,
-  reviewerFor,
+  left,
+  spent,
+  cover,
+  builder,
+  mergeLimits,
+  planLimits,
+  usageOut,
   subTeams,
 } from "../ui/routing.js";
-import { packet } from "../ui/team.js";
-test("usage-out detection and token-aware routing route around a dead seat", () => {
-  assert(detectExhaustion("DAYBREAK_USAGE_OUT"));
-  assert(detectExhaustion("Error 429: rate limit reached"));
-  assert(detectExhaustion("You have hit your usage limit"));
-  assert(!detectExhaustion("Here is the finished build."));
-  // Codex (3) out of usage: build pool [3,0,2,1] must pick a free seat.
-  const rows = [
-    { total: 900 },
-    { total: 100 },
-    { total: null },
-    { total: 5000 },
-  ];
-  const pick = chooseSeat([3, 0, 2, 1], rows, { out: { 3: { at: 1 } } });
-  assert.equal(pick.seat, 1); // least measured usage among free seats
-  assert.match(pick.reason, /remaining quota unknown/);
-  // Unmeasured seats never outrank measured ones (no assumed capacity).
-  assert.equal(chooseSeat([2, 0], rows, {}).seat, 0);
-  // Busy/manual seats are skipped; nobody free means null, not a guess.
-  assert.equal(
-    chooseSeat([0, 1], rows, { busy: new Set([0]), manual: new Set([1]) }),
-    null,
-  );
+import { packet, deskOf } from "../ui/team.js";
+import { passed, blocked } from "../ui/conversation.js";
+const uses = (...n) => ({ limited: false, windows: n.map((used) => ({ used })) });
+test("takeover uses reported limits, prefers free desks and never guesses", () => {
+  const modes = ["cli", "folder", "manual", "cli"];
+  assert.equal(left(undefined), null);
+  assert.equal(left(uses(15, 40)), 60);
+  assert(spent({ limited: true, windows: [] }) && spent(uses(100)));
+  assert(!spent(undefined));
+  assert.equal(cover(0, { modes, limits: { 3: uses(20) } }), 3);
+  assert.equal(cover(0, { modes, limits: { 3: uses(100) } }), 1);
+  assert.equal(cover(0, { modes, limits: { 3: uses(20) }, busy: [3] }), 1);
+  assert.equal(cover(0, { modes, limits: {}, avoid: [1, 3] }), null);
+  assert.equal(builder({ modes, limits: { 0: uses(10), 3: uses(70) } }), 0);
+  assert.equal(builder({ modes, limits: { 0: uses(10), 3: uses(20) } }), 3);
+  assert.equal(builder({ modes, limits: { 0: uses(10) } }), 3);
 });
-test("reviewer is never the builder, even after failover", () => {
-  const rows = [{ total: 1 }, { total: 2 }, { total: 3 }, { total: 4 }];
-  assert.equal(reviewerFor(3, rows, {}).seat, 0); // Claude reviews Codex
-  assert.notEqual(reviewerFor(0, rows, {}).seat, 0); // Claude built it
-  assert.notEqual(
-    reviewerFor(0, rows, { out: { 3: { at: 1 } } }).seat,
-    0,
+test("a limit seen in a run holds until a newer report clears it", () => {
+  const marks = { 3: { at: 5000, until: 90000 } };
+  assert(mergeLimits({ 3: { at: 4, ...uses(20) } }, marks, 6000)[3].limited);
+  assert(!mergeLimits({ 3: { at: 6, ...uses(20) } }, marks, 7000)[3].limited);
+  assert.deepEqual(marks, {});
+});
+test("only an exact usage-out line hands work over", () => {
+  assert(usageOut("DAYBREAK_USAGE_OUT\n") && usageOut("`DAYBREAK_USAGE_OUT`"));
+  assert(!usageOut("Added retries for HTTP 429 and rate limit errors."));
+  assert(!usageOut("If you are out, reply DAYBREAK_USAGE_OUT."));
+  assert(passed("DAYBREAK_PASS") && !passed("PASS\nAll checks passed."));
+  assert(blocked("Done.\n**BLOCKED:** Which logo?"));
+  assert(!blocked("The request is blocked: see logs."));
+});
+test("folder apps can report real plan usage without token counts", () => {
+  const r = unpackReply(
+    '<!-- daybreak-usage {"plan_used_percent":1.5,"plan_resets_at":"2026-12-31T06:32:00Z"} -->\nDone',
   );
+  assert.equal(r.answer, "Done");
+  assert.equal(r.usage, null);
+  const reset = Date.parse("2026-12-31T06:32:00Z");
+  assert.deepEqual(r.plan, { used: 1.5, resetsAt: reset / 1000 });
+  const plans = { 1: { ...r.plan, at: reset - 5000 } };
+  assert.equal(left(planLimits(plans, reset - 1)[1]), 98.5);
+  assert.deepEqual(planLimits(plans, reset + 1), {});
+});
+test("a step reassigned by an earlier build can still be restored", () => {
+  const tasks = [0, 1, 2, 0, 3].map((seat) => ({ seat, answer: "done" }));
+  const old = { projects: [{ id: "p", brief: "x", tasks, history: [] }] };
+  const next = prepareRestore(old, {}).projects[0].tasks;
+  assert.deepEqual(next.map((t) => t.seat), [0, 1, 2, 3, 0]);
+  assert.deepEqual(next.map(deskOf), [0, 1, 2, 0, 3]);
 });
 test("sub-agent teams exist under every seat and packets follow reassignment", () => {
   assert.equal(subTeams.length, 4);
@@ -274,7 +295,8 @@ test("sub-agent teams exist under every seat and packets follow reassignment", (
     notes: "",
     history: [],
     tasks: outline.map(([seat], i) => ({
-      seat: i === 3 ? 0 : seat, // build reassigned Codex -> Claude
+      seat,
+      ...(i === 3 && { by: 0 }), // Claude takes the build over from Codex
       name: outline[i][1],
       answer: i < 3 ? "done " + i : "",
     })),
@@ -282,7 +304,7 @@ test("sub-agent teams exist under every seat and packets follow reassignment", (
   const text = packet(p, 3);
   assert.match(text, /Daybreak Studio · Claude · Build/);
   assert.match(text, /DAYBREAK_USAGE_OUT/);
-  assert.match(text, /never review your own work/);
+  assert.match(text, /Never approve your own work/);
 });
 
 test("restore accepts reassigned task seats after failover", () => {
@@ -301,10 +323,11 @@ test("restore accepts reassigned task seats after failover", () => {
     threads: {},
     drafts: {},
   };
-  const result = prepareRestore(snap, { ledger: [], checks: {}, exhausted: { 3: { at: 1 } } });
-  assert.equal(result.projects[0].tasks[3].seat, 0);
-  assert.equal(result.projects[0].tasks[4].seat, 3);
-  assert.deepEqual(result.exhausted, { 3: { at: 1 } });
+  const plans = { 1: { used: 2, at: 1 } };
+  const result = prepareRestore(snap, { ledger: [], checks: {}, plans });
+  // Unfinished steps return to their own desk and are routed again.
+  assert.deepEqual(result.projects[0].tasks.map(deskOf), [0, 1, 2, 3, 0]);
+  assert.deepEqual(result.plans, plans);
 });
 
 import { classifyFailure, remainingHeadroom, seatCapacity } from "../ui/capacity.js";
@@ -317,7 +340,7 @@ import {
   enqueue,
 } from "../ui/router.js";
 import { unpackHeaders } from "../ui/report.js";
-import { independentOf, reviewerFor as reviewSeat } from "../ui/routing.js";
+import { independentOf, reviewerFor as reviewSeat, detectExhaustion } from "../ui/routing.js";
 import { stampFor, APP } from "../ui/config.js";
 import { presets } from "../ui/presets.js";
 

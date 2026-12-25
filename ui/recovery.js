@@ -1,3 +1,4 @@
+import { settleDesks } from "./team.js";
 // Restore content without reactivating a provider or rewinding usage.
 export function prepareRestore(snapshot, current) {
   const invalid = () => {
@@ -8,6 +9,7 @@ export function prepareRestore(snapshot, current) {
   if (!Array.isArray(snapshot?.projects) || (snapshot.schema || 1) > 2)
     invalid();
   const next = JSON.parse(JSON.stringify(snapshot));
+  settleDesks(next.projects);
   const ids = new Set(["general"]);
   for (const p of next.projects) {
     if (
@@ -21,13 +23,12 @@ export function prepareRestore(snapshot, current) {
       invalid();
     ids.add(p.id);
     p.tasks.forEach((t, i) => {
-      // Task seats may differ from the outline after token-aware routing
-      // or failover; any real seat is valid, the stage order is fixed.
-      if (![0, 1, 2, 3].includes(t?.seat) || typeof t.answer !== "string")
+      if (t?.seat !== [0, 1, 2, 3, 0][i] || typeof t.answer !== "string")
         invalid();
       if (t.ticket)
         t.error =
           "Restored from a copy. The old request was detached. Review before sending again.";
+      if (!t.answer || ![0, 1, 2, 3].includes(t.by)) delete t.by;
       for (const k of ["ticket", "binding", "folder", "sentAt", "syncError"])
         delete t[k];
     });
@@ -62,6 +63,7 @@ export function prepareRestore(snapshot, current) {
     current: ids.has(next.current) ? next.current : "",
     ledger: current.ledger,
     checks: current.checks,
+    ...(current.plans && { plans: current.plans }),
     threads,
     drafts,
     draft: typeof next.draft === "string" ? next.draft : "",

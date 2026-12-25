@@ -1391,6 +1391,24 @@ body:has(dialog[open]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.limits {
+  display: block;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.meter .limits b {
+  font-size: 12px;
+}
+.limits strong {
+  color: #b3372f;
+}
+.limits .between {
+  gap: 8px;
+}
+.limits .between small:last-child {
+  flex: none;
+}
 
 /* One-window groupchat: seat status, usage, sub-agent teams, approvals */
 #chatPeople .seatCard { align-content: start; }

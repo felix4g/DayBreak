@@ -48,6 +48,7 @@ typedef void (^Reply)(id,NSString *);
 + (id)numberWithLong:(long)v;
 - (NSInteger)integerValue;
 - (BOOL)boolValue;
+- (double)doubleValue;
 - (NSString *)stringValue;
 @end
 @interface NSArray : NSObject
@@ -122,6 +123,7 @@ extern NSString *NSTemporaryDirectory(void);
 + (instancetype)fileHandleForReadingAtPath:(NSString *)p;
 + (instancetype)fileHandleForWritingAtPath:(NSString *)p;
 + (instancetype)fileHandleWithNullDevice;
+- (instancetype)initWithFileDescriptor:(int)fd closeOnDealloc:(BOOL)close;
 - (void)closeFile;
 @end
 @interface NSProcessInfo : NSObject
@@ -137,6 +139,7 @@ extern NSString *NSTemporaryDirectory(void);
 - (BOOL)launchAndReturnError:(NSError **)err;
 - (BOOL)isRunning;
 - (int)terminationStatus;
+- (int)processIdentifier;
 - (void)terminate;
 - (void)waitUntilExit;
 @end

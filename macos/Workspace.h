@@ -56,7 +56,7 @@ static NSArray *workspaceArguments(NSInteger n,BOOL edit){
         "\"allowUnsandboxedCommands\":false,\"filesystem\":{\"denyRead\":[\"~/.ssh\",\"~/.aws\",\"~/.gnupg\",\"~/.config/gh\","
         "\"~/.netrc\",\"~/.codex\",\"~/Library/Application Support\",\"~/Library/Keychains\"]}}}";
     NSMutableArray *args=[NSMutableArray array];
-    [args addObjectsFromArray:@[@"-p",@"--output-format",@"json",@"--tools",edit?@"Read,Glob,Grep,Edit,Write,Bash":@"Read,Glob,Grep",
+    [args addObjectsFromArray:@[@"-p",@"--output-format",@"stream-json",@"--verbose",@"--tools",edit?@"Read,Glob,Grep,Edit,Write,Bash,Agent":@"Read,Glob,Grep",
         @"--setting-sources",@"user",@"--strict-mcp-config",@"--no-session-persistence"]];
     if(edit)[args addObjectsFromArray:@[@"--permission-mode",@"acceptEdits",@"--settings",settings]];
     return args;

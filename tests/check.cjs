@@ -19,6 +19,9 @@ let useFolders = false,
   collected = null,
   team = null,
   requests = [],
+  plan = {},
+  full = [],
+  say4 = null,
   holdSeat = -1,
   releaseHold = null;
 const calls = async ({ action, params }) => {
@@ -48,6 +51,8 @@ const calls = async ({ action, params }) => {
       return {};
     case "import":
       return { body: oldfile };
+    case "capacity":
+      return structuredClone(plan);
     case "workspace":
       team =
         params.op === "choose" ? { id: "w" + requests.length, name: "Shop" } : null;
@@ -76,15 +81,17 @@ const calls = async ({ action, params }) => {
     case "run":
       orders.push(params.seat);
       requests.push(params);
+      if (full.includes(params.seat))
+        throw new Error("Limit reached. No plan usage left.");
       prompts.push(params.prompt);
-      if (params.mode === "folder") {
-        assert.equal(params.binding, "folder" + params.seat);
-        return { ticket: "ticket" + params.seat };
-      }
       if (params.seat === holdSeat)
         await new Promise((res) => {
           releaseHold = res;
         });
+      if (params.mode === "folder") {
+        assert.equal(params.binding, "folder" + params.seat);
+        return { ticket: "ticket" + params.seat };
+      }
       return {
         usage: [
           {
@@ -94,8 +101,9 @@ const calls = async ({ action, params }) => {
             output_tokens: 4,
           },
         ],
-        answer:
-          orders.length === 5
+        answer: say4?.[params.seat]
+          ? say4[params.seat]
+          : orders.length === 5
             ? "PASS\nTest check"
             : "record for stage " + orders.length,
       };
@@ -259,9 +267,7 @@ const wake = async () => {
   click("confirmChat");
   await wake();
   await wake();
-  assert.equal(orders[0], 0);
-  assert(orders.includes(1) && orders.includes(2) && orders.includes(3));
-  assert.equal(orders.at(-1), 0);
+  assert.deepEqual(orders, [0, 1, 2, 3, 0]);
   assert.equal(cache.threads[cache.current].meeting, null);
   assert.equal(qs("#messages").querySelectorAll(".message").length, 6);
   const before = cache.ledger.length;
@@ -281,7 +287,7 @@ const wake = async () => {
   click("sendChat");
   click("confirmChat");
   await wake();
-  assert.equal(orders.at(-1), 2);
+  assert.deepEqual(orders, [0, 1, 2, 3, 0, 2]);
   assert.equal(cache.ledger.length, before + 1);
   console.log(
     "PASS: four-way chat, individual messages, per-seat token storage and restart",
@@ -297,8 +303,7 @@ const wake = async () => {
   click("sendChat");
   click("confirmChat");
   await wake();
-  assert.equal(orders[0], 0);
-  assert(orders.includes(1));
+  assert.deepEqual(orders, [0, 1]);
   assert(qs("#round").textContent.includes("Waiting"));
   assert(cache.threads[cache.current].meeting.ticket);
   const poll = async () => {
@@ -306,15 +311,16 @@ const wake = async () => {
     await wake();
   };
   await poll();
+  assert.deepEqual(orders, [0, 1]);
   replySeat = 1;
   await poll();
-  assert(orders.includes(2));
+  assert.deepEqual(orders, [0, 1, 2]);
+  assert(prompts.at(-1).includes("Grok Bot: Folder result 1"));
   replySeat = 2;
   await poll();
-  await poll();
-  assert(orders.includes(3) && orders.at(-1) === 0);
-  assert(prompts.some((p) => p.includes("Grok Bot: Folder result 1")));
-  assert(prompts.some((p) => p.includes("Muse: Folder result 2")));
+  assert.deepEqual(orders, [0, 1, 2, 3, 0]);
+  assert(prompts.at(-1).includes("Muse: Folder result 2"));
+  assert(prompts.at(-1).includes("Codex: record for stage 4"));
   assert(!cache.threads[cache.current].meeting);
   click("exitChat");
   click("connect", "nav ");
@@ -347,16 +353,14 @@ const wake = async () => {
   click("sendChat");
   click("confirmChat");
   await wake();
-  assert(orders.includes(1));
+  assert.deepEqual(orders, [1]);
   qs("#say").value = "@Muse Next question";
   qs("#say").dispatchEvent(new app.window.Event("input"));
   click("skipChat");
   await wake();
-  assert(orders.includes(3) || orders.includes(2) || orders.includes(1));
-  if (cache.threads[cache.current].meeting) {
-    click("stopChat");
-    await wake();
-  }
+  assert.deepEqual(orders, [1, 3]);
+  assert(qs("#messages").textContent.includes("skipped by the founder"));
+  assert(!cache.threads[cache.current].meeting);
   app.window.close();
   app = run();
   await wake();
@@ -425,8 +429,7 @@ const wake = async () => {
   console.log("PASS: a matching test reply is accepted after the time limit");
   // Skip a stalled speaker while its folder check is still in progress.
   let fail;
-  collected = (params) =>
-    params.seat === 1 ? new Promise((_, reject) => (fail = reject)) : {};
+  collected = () => new Promise((_, reject) => (fail = reject));
   orders = [];
   app.window.daybreakMenu("chat");
   qs("#say").value = "@Grok @Muse Compare notes";
@@ -434,11 +437,11 @@ const wake = async () => {
   click("sendChat");
   click("confirmChat");
   await wake();
-  assert(orders.includes(1));
+  assert.deepEqual(orders, [1]);
   const pendingPolls = app.window.pollers.map((fn) => fn());
   click("skipChat");
   await wake();
-  assert(orders.includes(2));
+  assert.deepEqual(orders, [1, 2]);
   fail(Error("offline"));
   await Promise.all(pendingPolls);
   await wake();
@@ -476,10 +479,16 @@ const wake = async () => {
   assert(!qs("#workRow").hidden);
   requests = [];
   assert((await say("@all Build a shop page")).includes("create, change and delete"));
-  assert.equal(requests[0].seat, 0);
-  assert.equal(requests.at(-1).seat, 0);
-  assert(requests.some((r) => r.seat === 3 && r.access === "edit"));
-  assert(requests.filter((r) => r.access === "edit").length >= 2);
+  assert.deepEqual(
+    requests.map((r) => [r.seat, r.access, r.workspace]),
+    [
+      [0, "edit", team.id],
+      [1, undefined, undefined],
+      [2, undefined, undefined],
+      [3, "edit", team.id],
+      [0, "edit", team.id],
+    ],
+  );
   assert(requests.every((r) => r.prompt.includes("“Shop”")));
   assert(requests.every((r) => !r.prompt.includes("discussion only")));
   qs("#workMode").checked = false;
@@ -510,7 +519,88 @@ const wake = async () => {
   assert(!requests[3].prompt.includes("Do not send messages, run commands"));
   console.log("PASS: agents share one workspace with the reviewed access");
   app.window.close();
-  // Mid-round founder message, visible failover toggle, and reviewer stamp.
+  // Takeover, balance and independent review.
+  const plenty = (used) => ({
+    at: 1,
+    limited: false,
+    windows: [{ name: "5-hour", used }],
+  });
+  const fresh = async () => {
+    cache = {};
+    orders = [];
+    requests = [];
+    app = run();
+    await wake();
+    await wake();
+  };
+  const project = async () => {
+    click("exitChat");
+    qs("#brief").value = "Build a shop page";
+    click("assign");
+    await wake();
+    click("run");
+    click("confirmRun");
+    for (let n = 0; n < 6; n++) await wake();
+  };
+  plan = { 0: plenty(20), 3: plenty(30) };
+  full = [3];
+  await fresh();
+  await say("@Codex fix the header");
+  await wake();
+  assert.deepEqual(orders, [3, 0]);
+  assert(requests[1].prompt.includes("taking this turn over from Codex"));
+  assert(qs("#messages").textContent.includes("Claude takes over this turn from Codex"));
+  assert(!cache.threads.general.meeting);
+  assert(qs("#chatPeople").textContent.includes("Out of usage"));
+  assert(qs("#chatPeople").textContent.includes("80% left"));
+  click("usage");
+  assert(qs("#usage").textContent.includes("80% left"));
+  assert(qs("#usage").textContent.includes("has not reported plan usage left"));
+  app.window.close();
+  // Codex runs out in the build. Claude builds, so another desk reviews.
+  await fresh();
+  await project();
+  assert.deepEqual(orders.slice(0, 1).concat(orders.slice(3)), [0, 3, 0, 1]);
+  assert.deepEqual([...orders.slice(1, 3)].sort(), [1, 2]);
+  assert.equal(cache.projects[0].tasks[3].by, 0);
+  assert.equal(cache.projects[0].tasks[4].by, 1);
+  assert(cache.projects[0].tasks[4].answer);
+  app.window.close();
+  // Claude has clearly more left, so it builds and Codex reviews.
+  full = [];
+  plan = { 0: plenty(5), 3: plenty(70) };
+  await fresh();
+  await project();
+  assert.deepEqual(orders.slice(3), [0, 3]);
+  app.window.close();
+  // Nobody has usage left. The round stops and says why.
+  full = [0, 1, 2, 3];
+  await fresh();
+  await say("@Claude hello");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual([...orders].sort(), [0, 1, 2, 3]);
+  assert(cache.threads.general.meeting.error.includes("Every connected desk"));
+  console.log("PASS: visible takeover, balanced building and independent review");
+  app.window.close();
+  // Desks pass, keep work that mentions limits, and stop when they need you.
+  full = [];
+  say4 = {
+    0: "Added retries for HTTP 429 and rate limit errors.",
+    1: "DAYBREAK_PASS",
+    2: "BLOCKED: Which logo should I use?",
+  };
+  await fresh();
+  await say("@Claude @Grok @Muse @Codex start");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual(orders, [0, 1, 2]);
+  const feed = cache.threads.general.feed.map((m) => m.text);
+  assert(feed.includes(say4[0]));
+  assert(feed.includes("Grok Bot had nothing to add."));
+  assert(!feed.includes("DAYBREAK_PASS"));
+  assert(cache.threads.general.meeting.error.includes("Muse needs your answer"));
+  assert(requests[0].prompt.includes("Do not echo, pad or agree"));
+  console.log("PASS: desks pass, stay concise and pause when blocked");
+  app.window.close();
   cache = {};
   testReply = true;
   useFolders = false;
@@ -533,8 +623,6 @@ const wake = async () => {
   await wake();
   click("usage");
   assert(qs("#failoverToggle"));
-  qs("#failoverToggle").checked = false;
-  qs("#failoverToggle").dispatchEvent(new app.window.Event("change"));
   click("close");
   console.log("PASS: founder can write mid-round and failover stays toggleable");
   app.window.close();

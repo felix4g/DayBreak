@@ -53,21 +53,29 @@ export function clockMode(date) {
   const h = date.getHours();
   return h >= 7 && h < 17 ? "day" : h < 6 || h >= 19 ? "night" : "dusk";
 }
+// Plan usage a folder app read from its own account page, as a percentage.
+function planUsage({ plan_used_percent: used, plan_resets_at: reset } = {}) {
+  if (!Number.isFinite(used) || used < 0 || used > 100) return null;
+  const at = Date.parse(reset);
+  return {
+    used,
+    ...(Number.isFinite(at) && { resetsAt: Math.floor(at / 1000) }),
+  };
+}
 export function unpackReply(answer) {
   // A sync client may attach real usage from a provider response. Never
   // ask a model to guess or estimate these values from character lengths.
   const unpacked = unpackHeaders(answer);
-  if (unpacked.usage && countTokens(-1, "folder", unpacked.usage))
-    return {
-      answer: unpacked.answer,
-      usage: unpacked.usage,
-      report: unpacked.report,
-      complete: unpacked.complete,
-    };
+  const tokens =
+    unpacked.usage && countTokens(-1, "folder", unpacked.usage)
+      ? unpacked.usage
+      : null;
+  const plan = unpacked.usage ? planUsage(unpacked.usage) : null;
   return {
     answer: unpacked.answer,
-    usage: null,
+    usage: tokens,
     report: unpacked.report,
     complete: unpacked.complete,
+    ...(plan && { plan }),
   };
 }
