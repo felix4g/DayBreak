@@ -69,6 +69,7 @@ typedef void (^Reply)(id,NSString *);
 + (instancetype)dictionary;
 + (instancetype)dictionaryWithObjects:(const id [])objects forKeys:(const id [])keys count:(NSUInteger)cnt;
 - (id)objectForKeyedSubscript:(id)key;
+- (NSUInteger)count;
 @end
 @interface NSMutableDictionary : NSDictionary
 + (instancetype)dictionary;

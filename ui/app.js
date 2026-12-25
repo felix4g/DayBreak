@@ -200,7 +200,12 @@ function deskNow(i) {
     ];
   if (probing.has(i)) return ["Testing", "busy", "Checking its connection"];
   if (turn?.ticket)
-    return ["Waiting", "now", "Sent to its app, no reply yet", turn.sentAt];
+    return [
+      "Waiting",
+      "now",
+      turn.woke ? "Its app is working on it" : "Until its app checks the folder",
+      turn.sentAt,
+    ];
   if (job) return ["Waiting", "now", job.name + " sent to its app", job.sentAt];
   if (turn) return ["Needs you", "warn", "Pass its message on in its app"];
   if (openRooms().some((r) => r.meeting.asks === i))
@@ -230,7 +235,7 @@ function deskNow(i) {
   const ask = asks(posts)[i];
   if (ask) return ["Asked", "now", who(ask.by) + " asked on GitHub", ask.at];
   if (route(i) === "manual")
-    return ["Not connected", "", "Set up in Connections"];
+    return ["Not connected", "warn", "Cannot reply yet"];
   return ["Idle", "ok", leftText(i) || "Free for work"];
 }
 // The team's public GitHub thread. Reading it needs no sign-in and no AI.
@@ -692,7 +697,11 @@ let automation = null,
   samplePlaying = false,
   approvedRoutes = null;
 const route = (i) => available[i]?.mode || "manual";
-const routes = ["Claude Code", "Grok Bot", "Meta Muse", "Codex CLI"];
+const tools = ["Claude Code", "Grok Build", "Muse Code", "Codex"];
+const connected = (i) => route(i) !== "manual";
+const offline = () => people.map((_, i) => i).filter((i) => !connected(i));
+const names = (list) =>
+  new Intl.ListFormat("en").format(list.map((i) => roles[i]));
 const manual = "App handoff",
   modeLabel = (i) => available[i]?.label || manual;
 function resetRun() {
@@ -702,6 +711,12 @@ function resetRun() {
   delays.forEach(clearTimeout);
   delays = [];
 }
+// Desks you already agreed to send to, with the files they may change.
+const agreed = new Set(
+  Array.isArray(initial.agreed) ? initial.agreed.slice(-40) : [],
+);
+const consent = (seats, work) =>
+  seats.map((i) => [i, identity(i), work ? sharedFolder()?.id : ""].join("|"));
 function workspace() {
   return {
     schema: 2,
@@ -715,6 +730,7 @@ function workspace() {
     chatOpen: !$("#teamroom").hidden,
     boardHidden,
     plans,
+    agreed: [...agreed],
   };
 }
 let restoring = false,
@@ -1473,113 +1489,130 @@ function identity(i) {
 function currentCheck(i) {
   return checks[i]?.connection === identity(i) ? checks[i] : null;
 }
-function connectionCard([name, role, _, job, url], i) {
+// One plain line and one main button for each desk.
+function connectionCard([name, , , job, url], i) {
   const kind = route(i),
     check = currentCheck(i),
-    local = i === 0 || i === 3,
-    busy = probing.has(i);
-  const verified = check?.state === "passed",
-    waiting = check?.state === "waiting";
+    on = connected(i),
+    busy = probing.has(i),
+    waiting = check?.state === "waiting",
+    failed = check?.state === "failed",
+    now = available[i] || {};
   const status = busy
-    ? "Testing"
-    : verified
-      ? "Reply received"
+    ? ["Testing", "busy"]
+    : check?.state === "passed"
+      ? ["Replying", "ok"]
       : waiting
-        ? "Waiting"
-        : check?.state === "failed"
-          ? "Check setup"
-          : kind === "manual"
-            ? "Manual"
-            : kind === "cli"
-              ? "Signed in"
-              : "Untested";
-  const open = (url, title) =>
-    '<a class="btn secondary tiny" href="' + esc(url) + '">' + title + "</a>";
-  let actions = "";
-  if (local && kind === "manual")
-    actions += btn(
-      "login",
-      "Sign in to " + routes[i],
-      "secondary tiny",
-      i,
-      "log-in",
-    );
-  if (!local) {
-    actions +=
-      i === 1
-        ? open("grokbot://app/v1/prompt?text=", "Open Grok Bot")
-        : open(url, "Open Muse");
-    actions += btn(
-      "folder",
-      kind === "folder" ? "Change folder" : "Choose sync folder",
-      "secondary tiny",
-      i,
-      "folder",
-    );
-    actions += btn("instructions", "Setup guide", "flat tiny", i);
-  }
-  if (kind !== "manual" && !busy)
-    actions += waiting
-      ? btn("cancelCheck", "Stop waiting", "secondary tiny", i)
-      : btn(
-          "testRoute",
-          verified ? "Retest" : "Test connection",
-          "secondary tiny",
+        ? ["Waiting for a reply", "now"]
+        : failed
+          ? ["Problem", "warn"]
+          : on
+            ? ["Connected", "ok"]
+            : [now.label || "Not connected", "warn"];
+  const main = [],
+    more = [];
+  const setup = (title, cl = "primary tiny") =>
+    btn("login", title, cl, i, "cable");
+  if (on) {
+    if (!busy)
+      main.push(
+        waiting
+          ? btn("cancelCheck", "Stop waiting", "secondary tiny", i)
+          : btn("testRoute", "Test", "secondary tiny", i, "activity"),
+      );
+  } else if (i === 2)
+    main.push(btn("folder", "Link my Muse", "primary tiny", i, "folder"));
+  else main.push(setup(now.installed ? "Sign in" : "Connect"));
+  if (i === 1) {
+    if (kind === "folder")
+      main.push(
+        btn(
+          "wakeSetup",
+          now.wake ? "Instant replies on" : "Turn on instant replies",
+          (now.wake ? "flat" : "primary") + " tiny",
           i,
-          "activity",
-        );
-  if (kind !== "manual")
-    actions += btn("disable", "Use manual", "flat tiny", i);
-  else if (local || available[i]?.label === "App handoff")
-    actions += btn("enable", "Detect tools", "flat tiny", i);
-  if (i === 1 && kind === "manual") actions += open(url, "Get app");
-  const info =
-    kind === "manual" && !local
-      ? i === 1
-        ? "Sign in to the premium Bot in Grok Bot. Its cloud computer needs a synced folder it can access."
-        : "Sign in to Meta Muse, then give it access to its own task folder on your Mac."
-      : available[i]?.info || job;
+          "zap",
+        ),
+      );
+    else more.push(btn("folder", "Use my own Grok Bot", "flat tiny", i));
+  }
+  if (i === 2 && kind !== "cli")
+    more.push(btn("museCode", "Use Muse Code (separate paid plan)", "flat tiny", i));
+  if (kind === "folder") {
+    more.push(btn("folder", "Change folder", "flat tiny", i));
+    if (i === 1)
+      more.push(btn("enable", "Use Grok Build instead", "flat tiny", i));
+  }
+  if (i === 1 || i === 2)
+    more.push(btn("instructions", "Folder setup", "flat tiny", i));
+  if (kind === "cli") more.push(setup("Sign in again", "flat tiny"));
+  if (on) more.push(btn("disable", "Turn off", "flat tiny", i));
+  const about = [
+    "Your own Claude account, through Claude Code.",
+    kind === "folder"
+      ? "Your own Grok Bot, through its task folder." +
+        (now.wake ? "" : " It answers when it next checks the folder.")
+      : "Your own Grok account, through Grok Build. It does not see your Grok Bot chats.",
+    kind === "cli"
+      ? "Your own Meta account, through Muse Code. It does not see your Muse chats."
+      : "Your own Muse, through its task folder. It answers when it next checks the folder.",
+    "Your own ChatGPT account, through Codex.",
+  ][i];
   return (
     '<section class="stack"><div class="row">' +
     portrait(i) +
     '<div class="grow"><strong>' +
     name +
     "</strong><small>" +
-    esc(modeLabel(i)) +
+    esc(about) +
     "</small></div>" +
-    tag(
-      status,
-      verified
-        ? "ok"
-        : waiting || busy
-          ? "now"
-          : check?.state === "failed"
-            ? "warn"
-            : "",
-    ) +
-    '</div><p class="detail">' +
-    esc(info) +
-    "</p>" +
-    (check
-      ? "<small>" +
-        esc(check.note) +
-        " · " +
-        esc(new Date(check.at).toLocaleString()) +
-        "</small>"
-      : "") +
+    tag(...status) +
+    "</div>" +
+    (check && (failed || waiting)
+      ? '<div class="note">' + esc(check.note) + "</div>"
+      : on || !now.info
+        ? ""
+        : '<p class="detail">' + esc(now.info) + "</p>") +
     '<div class="actions">' +
-    actions +
+    main.join("") +
+    more.join("") +
     "</div></section>"
   );
 }
 function connect() {
   const old =
-    modal.open && modal.querySelector("#connections") ? modal.scrollTop : 0;
+      modal.open && modal.querySelector("#connections") ? modal.scrollTop : 0,
+    ready = people.map((_, i) => i).filter(connected),
+    direct = [0, 1, 3].filter((i) => !connected(i));
   show(
     "Connections",
-    '<div class="note" id="connections">Claude Code and Codex use separate local sign-ins. Grok Bot and Meta Muse use their own apps or separate APIs. A missing desk never falls back to Codex.</div>' +
+    '<div class="driveSetup" id="connections"><strong>' +
+      (ready.length === 4
+        ? "All four can reply here"
+        : ready.length + " of 4 can reply here") +
+      '</strong><p class="detail">' +
+      (direct.length
+        ? "One setup window installs and signs in " +
+          names(direct) +
+          ". You sign in with each provider yourself. This page updates when you finish."
+        : "Send each one a short test to see real replies.") +
+      '</p><div class="actions">' +
+      (direct.length
+        ? btn("connectAll", "Connect " + names(direct), "primary", "", "cable")
+        : "") +
+      (ready.length
+        ? btn(
+            "testAll",
+            "Test " + (ready.length === 4 ? "all four" : names(ready)),
+            direct.length ? "secondary" : "primary",
+            "",
+            "activity",
+          )
+        : "") +
+      "</div></div>" +
+      people.map(connectionCard).join("") +
       workspaceCard() +
-      '<div class="driveSetup"><strong>Grok Bot and Muse</strong><p class="detail">Select My Drive in Finder to link both private task folders. Sign in to each app, then use its setup guide. The initial test is detected automatically.</p>' +
+      '<details><summary>Link both task folders at once</summary><p class="detail">Choose My Drive in Finder. Daybreak links the two folders named Daybreak Grok Bot and Daybreak Muse and nothing else.</p>' +
       btn(
         "linkDrive",
         "Link both Drive folders",
@@ -1587,13 +1620,35 @@ function connect() {
         "",
         "folder-sync",
       ) +
-      "</div>" +
-      people.map(connectionCard).join("") +
-      btn("refresh", "Check connections", "secondary", "", "refresh-cw") +
-      "<small>Tests send one random phrase without project data. Providers may count it toward your limits. A folder reply confirms the file exchange only. Sign in directly with each provider and keep keys out of project briefs.</small>",
+      "</details>" +
+      btn("refresh", "Check again", "flat tiny", "", "refresh-cw") +
+      "<small>A test sends one random phrase and no project data. It may count toward your plan limits. Anyone who can write to a task folder can supply a reply.</small>",
   );
   modal.scrollTop = old;
 }
+function wakeSetup() {
+  const on = available[1]?.wake;
+  show(
+    "Instant Grok Bot replies",
+    "<p>Daybreak can start your own Grok Bot the moment you send a message. Its answer comes back through your task folder.</p><ol><li>In Grok Bot, make a routine with a <strong>webhook</strong> trigger. Paste this as its instruction.</li></ol>" +
+      '<div id="guide" class="pre">' +
+      esc(routineText()) +
+      "</div>" +
+      btn("copyGuide", "Copy instruction", "secondary tiny", "", "copy") +
+      '<ol start="2"><li>Save the routine. Copy its <strong>POST to</strong> address and <strong>key</strong> here.</li></ol>' +
+      '<label>POST to<input id="wakeUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…"></label>' +
+      '<label>Key<input id="wakeKey" type="password" autocomplete="off"></label>' +
+      '<p class="detail">Both stay in a private file on this Mac. They are never added to a prompt, an export or the project.</p><div class="actions">' +
+      btn("saveWake", "Save and turn on", "primary") +
+      (on ? btn("clearWake", "Turn off", "flat") : "") +
+      btn("connect", "Back", "flat") +
+      "</div>",
+  );
+}
+const routineText = () =>
+  "Each request comes from my Daybreak app and has two fields: task and reply_file. Do the task and answer as yourself. Save only your answer, as plain text, in my Google Drive folder “" +
+  (available[1]?.folder || "Daybreak Grok Bot") +
+  "” as a file named exactly as reply_file says. Write it once. Do not open other files, message anyone, publish, or change settings.";
 function checkRefresh() {
   persist();
   paint();
@@ -1649,9 +1704,12 @@ async function testRoute(i) {
     if (r.ticket) {
       check.ticket = r.ticket;
       check.note =
-        "Waiting for " +
-        r.ticket +
-        ".reply.md. Ask the agent to check the folder.";
+        r.woke === true
+          ? "Your Grok Bot routine started. Waiting for its answer."
+          : (r.woke === false ? "The routine did not start. " : "") +
+            "The test is in the folder. Ask " +
+            roles[i] +
+            " to check it.";
     } else checkResult(i, check, r);
   } catch (e) {
     check.state = "failed";
@@ -1661,6 +1719,29 @@ async function testRoute(i) {
     checkRefresh();
   }
 }
+async function testAll() {
+  connect();
+  await Promise.all(
+    people
+      .map((_, i) => i)
+      .filter(connected)
+      .map(testRoute),
+  );
+}
+// The setup window runs outside Daybreak, so look for its result.
+let settingUp = 0;
+async function watchSetup() {
+  if (Date.now() - settingUp > 1200000 || running.size || automation) return;
+  if (probing.size) return;
+  const before = offline();
+  await detect();
+  const joined = before.filter(connected);
+  if (joined.length) tell(names(joined) + " connected.");
+}
+setInterval(watchSetup, 6000);
+window.addEventListener("focus", () => {
+  if (settingUp) watchSetup();
+});
 async function findSetupTest(i) {
   const connection = identity(i);
   if (route(i) !== "folder" || currentCheck(i)) return;
@@ -1828,15 +1909,21 @@ function limitRows(i) {
 }
 const takeoverNote =
   '<p class="detail">If a desk runs out of plan usage, the connected desk with the most left takes over its turn. The chat shows every takeover. A finished build is always checked by a different desk.</p>';
+let detected = false;
 async function detect() {
   try {
-    available = await post("status");
+    const next = await post("status"),
+      same = detected && JSON.stringify(next) === JSON.stringify(available);
+    available = next;
+    detected = true;
+    if (same) return;
     paint();
+    renderChat();
     refreshLimits();
     if (modal.open && modal.querySelector("h1")?.textContent === "Connections")
       connect();
   } catch (e) {
-    tell("Could not check connections. App handoffs are still available.");
+    tell("Could not check connections. Try again in Connections.");
   }
 }
 function guide(i) {
@@ -2207,9 +2294,16 @@ function setWide(wide) {
 function chatTarget() {
   return recipients($("#say").value, $("#audience").value);
 }
+// Only connected desks get a turn. One desk alone speaks once.
+function present(target) {
+  const seats = seatsFor(target).filter(connected);
+  return new Set(seats).size === 1 ? seats.slice(0, 1) : seats;
+}
 const addressed = (target) =>
   target === "team"
-    ? "all four"
+    ? offline().length
+      ? names(people.map((_, i) => i).filter(connected)) || "no one yet"
+      : "all four"
     : seatsFor(target)
         .map((i) => roles[i])
         .join(" → ");
@@ -2222,7 +2316,9 @@ function chatHint() {
     : target === "team"
       ? busy
         ? "Everyone still to speak will read this."
-        : "All four · Claude opens, the others work side by side, Claude sums up."
+        : offline().length
+          ? "Goes to " + addressed(target) + "."
+          : "All four · Claude opens, the others work side by side, Claude sums up."
       : busy
         ? addressed(target) + " joins this round."
         : addressed(target) + " · Replies stay visible to the team.";
@@ -2231,9 +2327,9 @@ function chatHint() {
   $("#chatHint").textContent = text;
   const btn = $("[data-action=sendChat]");
   btn.disabled = !target;
-  btn.title = busy ? "Send now (⌘ Return)" : "Review message (⌘ Return)";
+  btn.title = "Send (⌘ Return)";
   if (btn.lastChild)
-    btn.lastChild.textContent = busy ? "Send" : "Review & send";
+    btn.lastChild.textContent = "Send";
   $all("#mentions button").forEach((b) =>
     b.setAttribute(
       "aria-pressed",
@@ -2256,8 +2352,8 @@ function privateHint() {
     "Only " +
     roles[i] +
     " gets this · " +
-    (route(i) === "manual"
-      ? "not connected, so you pass it on yourself"
+    (!connected(i)
+      ? "not connected yet"
       : modeLabel(i) + (leftText(i) ? " · " + leftText(i) : "")) +
     (sharedFolder() ? " · The team can see file changes" : "");
   const send = $("[data-action=sendChat]");
@@ -2375,9 +2471,27 @@ function renderApproval() {
         "</div>");
   icons();
 }
+// Say who cannot reply before you write, with the fix beside it.
+function renderSetup() {
+  const bar = $("#setupBar"),
+    off =
+      privateSeat === null
+        ? offline()
+        : connected(privateSeat)
+          ? []
+          : [privateSeat];
+  bar.hidden = !detected || !off.length;
+  bar.innerHTML = bar.hidden
+    ? ""
+    : "<span><strong>" +
+      names(off) +
+      "</strong> can’t reply yet.</span>" +
+      btn("connect", "Connect", "primary tiny", "", "cable");
+}
 function renderChat() {
   const room = chatRoom(),
     m = room.meeting;
+  renderSetup();
   const unread = [threadKey(), ...people.map((_, i) => "dm-" + i)].reduce(
     (n, key) => n + (threads[key]?.unread || 0),
     0,
@@ -2518,7 +2632,7 @@ function renderChat() {
       (m.error ? "<small>" + esc(m.error) + "</small>" : "") +
       '<div class="actions">' +
       (!approved.has(room) && queued(m).length && m.asks === undefined
-        ? btn("resumeChat", "Continue", "primary tiny")
+        ? btn("resumeChat", m.error ? "Try again" : "Continue", "primary tiny")
         : "") +
       (!alone && approved.has(room) && busy && queued(m).length
         ? btn("pauseChat", "Pause after reply", "flat tiny")
@@ -2553,7 +2667,9 @@ function turnRow(t) {
     "</strong>" +
     tag(
       t.ticket
-        ? "Waiting for a folder reply"
+        ? (t.woke ? "Working in its app" : "Waiting for its app") +
+            " · " +
+            elapsed(t.sentAt)
         : working(t)
           ? "Working"
           : manual
@@ -2587,12 +2703,14 @@ function turnRow(t) {
   );
 }
 // A private message goes straight to that desk. You already chose who gets it.
-function speakPrivate(resume) {
+function speakPrivate(resume, byHand = false) {
   const room = chatRoom(),
     seat = privateSeat,
     topic = $("#say").value.trim();
+  if (!resume && !topic) return $("#say").focus();
+  // Never let a message go nowhere. Your draft stays in the box.
+  if (!connected(seat) && !byHand) return needsSetup([seat], !resume);
   if (!resume) {
-    if (!topic) return $("#say").focus();
     append(room, -1, topic, "", [seat]);
     $("#say").value = "";
     draftChat.delete(viewKey());
@@ -2607,12 +2725,27 @@ function speakPrivate(resume) {
   }
   const m = room.meeting;
   if (!m) return;
+  if (byHand) for (const t of queued(m)) t.byHand = true;
   if (m.work) m.work = sharedFolder()?.id || "";
   m.error = "";
   approve(room);
   chatChanged();
   $("#messages").scrollTop = $("#messages").scrollHeight;
   advanceChat(room);
+}
+function needsSetup(seats, byHand = false) {
+  show(
+    names(seats) + (seats.length > 1 ? " aren’t" : " isn’t") + " connected",
+    "<p>Nothing was sent. Your message is still in the box. Connect " +
+      (seats.length > 1 ? "them" : roles[seats[0]]) +
+      " once and replies arrive here by themselves.</p>" +
+      '<div class="actions">' +
+      btn("connect", "Connect", "primary", "", "cable") +
+      (byHand
+        ? btn("byHand", "Copy and paste instead", "flat", seats[0])
+        : "") +
+      "</div>",
+  );
 }
 // During a round or a project run, a message goes straight to the thread.
 function speakNow() {
@@ -2622,6 +2755,8 @@ function speakNow() {
     target = chatTarget();
   if (!topic || !target) return $("#say").focus();
   const named = target !== "team";
+  if (m && !present(target).length)
+    return needsSetup(Array.from(new Set(seatsFor(target))));
   append(room, -1, topic, "", named ? seatsFor(target) : "team");
   $("#say").value = "";
   draftChat.delete(viewKey());
@@ -2633,10 +2768,29 @@ function speakNow() {
   // Answering a blocked desk also restarts the round.
   const asked = m.asks !== undefined;
   const everyone = /^@(all|team)\b/i.test(topic);
-  interrupt(m, named ? seatsFor(target) : everyone ? [0, 1, 2, 3] : null);
+  // If the round is only waiting for an app, everyone free answers now.
+  const waiting = live(m).map((t) => t.seat),
+    stalled =
+      !asked && (!approved.has(room) || live(m).every((t) => t.ticket));
+  const wanted = named
+    ? present(target)
+    : everyone || stalled
+      ? [0, 1, 2, 3].filter(
+          (i) => connected(i) && (everyone || !waiting.includes(i)),
+        )
+      : null;
+  if (named) noteAbsent(room, target);
+  interrupt(m, wanted);
   if ((asked || live(m).length === 0) && !approved.has(room)) approve(room);
   chatChanged();
   advanceChat(room);
+}
+function noteAbsent(room, target) {
+  const off = Array.from(new Set(seatsFor(target))).filter(
+    (i) => !connected(i),
+  );
+  if (off.length)
+    append(room, -2, names(off) + " can’t reply yet. Open Connections.");
 }
 function reviewChat(resume = false) {
   if (privateSeat !== null) return speakPrivate(resume);
@@ -2659,7 +2813,17 @@ function reviewChat(resume = false) {
   if (!target) return tell("Check the names at the start of your message.");
   const seats = resume
     ? m.turns.filter((t) => t.state !== "done").map((t) => t.seat)
-    : seatsFor(target);
+    : present(target);
+  if (!seats.length)
+    return needsSetup(Array.from(new Set(seatsFor(target))));
+  // You review who gets your messages once. After that they just send.
+  const terms = consent(seats, resume ? m.work : $("#workMode").checked);
+  // Paid API requests are always reviewed.
+  if (
+    seats.every((i) => route(i) !== "api") &&
+    terms.every((t) => agreed.has(t))
+  )
+    return beginChat(resume);
   show(
     "Share with the team",
     '<div class="chatPreview">' +
@@ -2679,7 +2843,7 @@ function reviewChat(resume = false) {
         )
         .join("") +
       takeoverNote +
-      '<p class="detail">Daybreak shares your topic, recent messages and relevant project updates with each listed desk and any teammate they ask to join. Messages stay in this team thread for later turns. Manual handoffs wait for you.</p>' +
+      '<p class="detail">Daybreak shares your topic, recent messages and relevant project updates with each listed desk and any teammate they ask to join. Messages stay in this team thread for later turns.</p>' +
       '<div class="note">Up to ' +
       seats.length +
       (seats.length === 1 ? " reply" : " replies") +
@@ -2689,6 +2853,7 @@ function reviewChat(resume = false) {
       (sharedFolder() && (resume ? m.work : $("#workMode").checked)
         ? '<div class="note">' + workspaceNote() + "</div>"
         : "") +
+      '<p class="detail">You see this once. Later messages to the same desks send right away.</p>' +
       btn(
         "confirmChat",
         resume ? "Resume discussion" : "Send to " + addressed(target),
@@ -2704,13 +2869,16 @@ function beginChat(resume) {
     const target = chatTarget(),
       topic = $("#say").value.trim();
     if (room.meeting || !topic || !target) return;
+    const seats = present(target);
+    if (!seats.length) return;
     room.meeting = startRound({
       target,
       topic,
-      seats: seatsFor(target),
+      seats,
       work: $("#workMode").checked ? sharedFolder()?.id || "" : "",
     });
     append(room, -1, topic, "", target === "team" ? "team" : seatsFor(target));
+    if (target !== "team") noteAbsent(room, target);
     $("#say").value = "";
     draftChat.delete(viewKey());
     $("#audience").value = "team";
@@ -2719,8 +2887,14 @@ function beginChat(resume) {
   // Resuming was reviewed against the workspace that is selected now.
   if (room.meeting.work) room.meeting.work = sharedFolder()?.id || "";
   room.meeting.error = "";
+  const open = room.meeting.turns.filter((t) => t.state !== "done");
+  for (const t of consent(
+    open.map((t) => t.seat),
+    room.meeting.work,
+  ))
+    agreed.add(t);
   approve(room);
-  close();
+  if (modal.open) close();
   advanceChat(room);
 }
 function chatChanged() {
@@ -2802,6 +2976,16 @@ function coverTurn(room, turn, reason, to) {
   );
   return true;
 }
+const busyNow = () =>
+  people
+    .map((_, i) => i)
+    .filter(
+      (i) =>
+        running.has("chat-" + i) ||
+        project?.tasks.some(
+          (t, k) => running.has(project.id + k) && deskOf(t) === i,
+        ),
+    );
 // Start every turn that can run now. Replies call this again.
 async function advanceChat(room) {
   const m = room.meeting,
@@ -2815,6 +2999,14 @@ async function advanceChat(room) {
   };
   if (m.work && sharedFolder()?.id !== m.work)
     return stop("The shared workspace changed. Review the remaining desks.");
+  // A desk that lost its connection does not hold up the others.
+  for (const turn of queued(m))
+    if (!connected(turn.seat) && !turn.byHand) {
+      append(room, -2, roles[turn.seat] + " can’t reply yet. Open Connections.");
+      finishTurn(turn);
+    }
+  settleRound(room);
+  if (room.meeting !== m) return chatChanged();
   // Private messages never move to another desk.
   if (alone && queued(m).some((t) => spent(limits[t.seat]))) {
     const i = queued(m)[0].seat;
@@ -2833,16 +3025,7 @@ async function advanceChat(room) {
       return stop(
         "Every connected desk is out of plan usage. Continue after a reset.",
       );
-  const busy = people
-    .map((_, i) => i)
-    .filter(
-      (i) =>
-        running.has("chat-" + i) ||
-        project?.tasks.some(
-          (t, k) => running.has(project.id + k) && deskOf(t) === i,
-        ),
-    );
-  const ready = startable(m, busy);
+  const ready = startable(m, busyNow());
   if (ready.some((t) => connections[t.seat] !== identity(t.seat)))
     return stop("Connection changed. Review the remaining desks.");
   for (const turn of ready) {
@@ -2888,6 +3071,13 @@ async function runTurn(room, m, turn) {
       turn.ticket = r.ticket;
       turn.sentAt = Date.now();
       turn.binding = available[seat].binding;
+      turn.woke = r.woke === true;
+      if (r.woke === false)
+        append(
+          room,
+          -2,
+          "Grok Bot’s routine did not start. It answers when it next checks its folder. Check the routine in Connections.",
+        );
     } else if (usageOut(r.answer)) throw Error("Limit reached.");
     else if (
       room.meeting === m &&
@@ -2899,8 +3089,17 @@ async function runTurn(room, m, turn) {
     // The next pass hands the turn to a desk that has usage left.
     if (limited(e)) markSpent(seat);
     else {
-      m.error = roles[seat] + ": " + (e.message || "Check this connection.");
-      approved.delete(room);
+      const why = e.message || "Check this connection.";
+      if (/^Sign-in needed/.test(why)) detect();
+      // One desk's problem does not stop the others from replying.
+      if (room.meeting === m && m.turns.some((t) => t !== turn && t.state !== "done")) {
+        append(room, -2, roles[seat] + " could not reply. " + why);
+        finishTurn(turn);
+        settleRound(room);
+      } else if (room.meeting === m) {
+        m.error = roles[seat] + " could not reply. " + why;
+        approved.delete(room);
+      }
     }
   } finally {
     running.delete(key);
@@ -2915,6 +3114,10 @@ async function collectChat() {
     for (const room of openRooms())
       for (const turn of live(room.meeting))
         await collectTurn(room, room.meeting, turn);
+    // An app that takes long does not hold back the desks after it.
+    for (const room of openRooms())
+      if (approved.has(room) && startable(room.meeting, busyNow()).length)
+        await advanceChat(room);
   } finally {
     checkingReply = false;
   }
@@ -3396,7 +3599,43 @@ document.addEventListener("click", async (e) => {
         break;
       case "login":
         await post("login", { seat: i });
-        tell("Finish signing in on this Mac, then select Detect tools.");
+        settingUp = Date.now();
+        tell("Finish in the setup window. This page updates by itself.");
+        break;
+      case "connectAll":
+        await post("connectAll");
+        settingUp = Date.now();
+        tell("Finish in the setup window. This page updates by itself.");
+        break;
+      case "testAll":
+        await testAll();
+        break;
+      case "byHand":
+        close();
+        speakPrivate(false, true);
+        break;
+      case "museCode":
+        show(
+          "Muse Code",
+          "<p>Muse Code is Meta’s own command-line tool. It replies in seconds, but it needs its own paid Meta plan and does not see your chats in the Muse app. Linking your Muse is free and uses your own Muse.</p>" +
+            btn("login", "Set up Muse Code", "primary", 2) +
+            btn("connect", "Back", "flat"),
+        );
+        break;
+      case "wakeSetup":
+        wakeSetup();
+        break;
+      case "saveWake":
+        available = await post("wake", {
+          url: $("#wakeUrl").value,
+          key: $("#wakeKey").value,
+        });
+        connect();
+        tell("Saved. Press Test beside Grok Bot.");
+        break;
+      case "clearWake":
+        available = await post("wake", { url: "", key: "" });
+        connect();
         break;
       case "testRoute":
         show(

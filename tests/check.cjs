@@ -23,7 +23,11 @@ let useFolders = false,
   full = [],
   say4 = null,
   hold = null,
-  github = [];
+  github = [],
+  modesNow = null,
+  broken = {},
+  setup = [],
+  woke;
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -65,8 +69,9 @@ const calls = async ({ action, params }) => {
     case "status":
       return Object.assign(
         ["cli", "manual", "manual", "cli"].map((mode, i) => ({
-          mode:
-            mode === "cli"
+          mode: modesNow
+            ? modesNow[i]
+            : mode === "cli"
               ? mode
               : useFolders
                 ? "folder"
@@ -79,6 +84,13 @@ const calls = async ({ action, params }) => {
         })),
         { workspace: team || {} },
       );
+    case "connectAll":
+    case "login":
+      setup.push(params.seat ?? "all");
+      return {};
+    case "wake":
+      setup.push(params);
+      return calls({ action: "status", params: {} });
     case "collect":
       assert.equal(params.binding, "folder" + params.seat);
       assert.equal(params.ticket, "ticket" + params.seat);
@@ -93,9 +105,10 @@ const calls = async ({ action, params }) => {
         throw new Error("Limit reached. No plan usage left.");
       prompts.push(params.prompt);
       if (hold?.[params.seat]) await hold[params.seat];
+      if (broken[params.seat]) throw new Error(broken[params.seat]);
       if (params.mode === "folder") {
         assert.equal(params.binding, "folder" + params.seat);
-        return { ticket: "ticket" + params.seat };
+        return { ticket: "ticket" + params.seat, woke };
       }
       return {
         usage: [
@@ -158,6 +171,10 @@ function click(a, sel = "") {
   assert(element, "missing " + a);
   element.click();
 }
+// The review opens only for desks you have not agreed to yet.
+const confirm = () => {
+  if (qs("#modal").open) click("confirmChat");
+};
 const wait = () => new Promise((res) => setImmediate(res));
 const wake = async () => {
   for (let i = 0; i < 5; i++) await wait();
@@ -269,7 +286,7 @@ const wake = async () => {
   click("chat");
   qs("#say").value = "Plan a field trial";
   click("sendChat");
-  click("confirmChat");
+  confirm();
   await wake();
   await wake();
   assert.deepEqual(orders, [0, 1, 2, 3, 0]);
@@ -290,7 +307,7 @@ const wake = async () => {
   qs("#audience").value = "2";
   qs("#say").value = "Suggest a color";
   click("sendChat");
-  click("confirmChat");
+  confirm();
   await wake();
   assert.deepEqual(orders, [0, 1, 2, 3, 0, 2]);
   assert.equal(cache.ledger.length, before + 1);
@@ -306,7 +323,7 @@ const wake = async () => {
   click("chat");
   qs("#say").value = "Make a launch decision";
   click("sendChat");
-  click("confirmChat");
+  confirm();
   await wake();
   // Claude opens, then the other three work side by side.
   assert.deepEqual(orders, [0, 1, 2, 3]);
@@ -362,7 +379,7 @@ const wake = async () => {
   for (let i of [1, 3]) qs('#mentions [data-v="' + i + '"]').click();
   assert.equal(qs("#say").value, "@Grok @Codex Test request");
   click("sendChat");
-  click("confirmChat");
+  confirm();
   await wake();
   assert.deepEqual(orders, [1]);
   qs("#say").value = "@Muse Next question";
@@ -446,7 +463,7 @@ const wake = async () => {
   qs("#say").value = "@Grok @Muse Compare notes";
   qs("#say").dispatchEvent(new app.window.Event("input"));
   click("sendChat");
-  click("confirmChat");
+  confirm();
   await wake();
   assert.deepEqual(orders, [1]);
   const pendingPolls = app.window.pollers.map((fn) => fn());
@@ -473,7 +490,7 @@ const wake = async () => {
     qs("#say").dispatchEvent(new app.window.Event("input"));
     click("sendChat");
     const review = qs("#modal").textContent;
-    click("confirmChat");
+    confirm();
     await wake();
     await wake();
     return review;
@@ -656,7 +673,7 @@ const wake = async () => {
     for (let n = 0; n < 3; n++) await wake();
   };
   await talk("@Codex Fix the page");
-  click("confirmChat");
+  confirm();
   await wake();
   assert.deepEqual(orders, [3]);
   qs('.pin[data-v="2"]').click();
@@ -768,6 +785,121 @@ const wake = async () => {
   assert.equal(cache.boardHidden, true);
   console.log("PASS: the board shows who works and who wrote to whom");
   app.window.close();
+  // No message goes to a desk that cannot answer.
+  modesNow = ["manual", "manual", "manual", "manual"];
+  team = null;
+  await fresh();
+  const type = async (text) => {
+    qs("#say").value = text;
+    qs("#say").dispatchEvent(new app.window.Event("input"));
+    click("sendChat");
+    for (let n = 0; n < 4; n++) await wake();
+  };
+  assert(!qs("#setupBar").hidden);
+  assert(qs("#setupBar").textContent.includes("Claude, Grok Bot, Muse, and"));
+  await type("Hello team");
+  assert(qs("#modal").textContent.includes("Nothing was sent"));
+  assert.equal(qs("#say").value, "Hello team");
+  assert(!cache.threads?.general?.meeting);
+  assert.deepEqual(orders, []);
+  click("connect", "#modal ");
+  assert(qs("#connections").textContent.includes("0 of 4 can reply here"));
+  click("connectAll");
+  await wake();
+  assert.deepEqual(setup, ["all"]);
+  // Setup finishes outside the app. The page notices without a click.
+  modesNow = ["cli", "cli", "manual", "cli"];
+  app.window.dispatchEvent(new app.window.Event("focus"));
+  for (let n = 0; n < 3; n++) await wake();
+  assert(qs("#connections").textContent.includes("3 of 4 can reply here"));
+  click("testAll");
+  for (let n = 0; n < 3; n++) await wake();
+  assert.deepEqual(orders, [0, 1, 3]);
+  click("close");
+  // The group answers with everyone who is connected.
+  orders = [];
+  say4 = { 0: "One", 1: "Two", 3: "Three" };
+  assert.equal(qs("#say").value, "Hello team");
+  click("sendChat");
+  assert(!qs("#modal").textContent.includes("Muse"));
+  confirm();
+  for (let n = 0; n < 6; n++) await wake();
+  assert.deepEqual(orders, [0, 1, 3, 0]);
+  const lines = () => cache.threads.general.feed.map((m) => m.text);
+  assert.deepEqual(lines(), ["Hello team", "One", "Two", "Three", "One"]);
+  assert(!cache.threads.general.meeting);
+  assert(qs("#setupBar").textContent.includes("Muse can’t reply yet"));
+  // The next message needs no review.
+  orders = [];
+  await type("And now?");
+  assert(!qs("#modal").open);
+  assert.deepEqual(orders, [0, 1, 3, 0]);
+  // One failing desk explains itself and the others still reply.
+  broken = { 1: "Grok Build reported: overloaded" };
+  orders = [];
+  await type("Third message");
+  assert.deepEqual(orders, [0, 1, 3, 0]);
+  assert(
+    lines().includes(
+      "Grok Bot could not reply. Grok Build reported: overloaded",
+    ),
+  );
+  assert(!cache.threads.general.meeting);
+  qs('#chatPeople [data-v="1"]').click();
+  await type("Are you there?");
+  assert(qs("#round").textContent.includes("overloaded"));
+  broken = {};
+  say4 = { 1: "Here now" };
+  click("resumeChat");
+  for (let n = 0; n < 3; n++) await wake();
+  assert.equal(cache.threads["dm-1"].feed.at(-1).text, "Here now");
+  // A private message to an unconnected desk stays in the box.
+  qs('#chatPeople [data-v="2"]').click();
+  orders = [];
+  await type("Draw a sun");
+  assert.deepEqual(orders, []);
+  assert(qs("#modal").textContent.includes("Muse isn’t connected"));
+  click("byHand");
+  await wake();
+  assert(cache.threads["dm-2"].meeting);
+  app.window.close();
+  console.log("PASS: messages reach connected desks and never go nowhere");
+  // Grok Bot starts at once. A slow app never holds the group back.
+  modesNow = ["cli", "folder", "folder", "cli"];
+  collected = () => ({});
+  woke = true;
+  say4 = { 0: "Plan", 3: "Built" };
+  await fresh();
+  await say("Launch today?");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual([...orders].sort(), [0, 1, 2, 3]);
+  assert(qs("#round").textContent.includes("Working in its app"));
+  await type("Anyone free?");
+  assert.deepEqual(orders.slice(4), [0, 3]);
+  for (const t of cache.threads.general.meeting.turns)
+    if (t.ticket) t.sentAt -= 200000;
+  app.window.close();
+  orders = [];
+  app = run();
+  await wake();
+  click("resumeChat");
+  for (let n = 0; n < 4; n++) await wake();
+  assert(orders.includes(0), "Claude closes without the slow apps");
+  collected = ({ seat }) => ({ answer: "Late " + seat });
+  await nextPoll();
+  assert(cache.threads.general.feed.some((m) => m.text === "Late 1"));
+  assert(!cache.threads.general.meeting);
+  click("connect", "nav ");
+  click("wakeSetup");
+  assert(qs("#guide").textContent.includes("reply_file"));
+  qs("#wakeUrl").value = "https://example.grok.com/hook";
+  qs("#wakeKey").value = "k-secret";
+  click("saveWake");
+  await wake();
+  assert.equal(setup.at(-1).key, "k-secret");
+  assert(!JSON.stringify(cache).includes("k-secret"));
+  app.window.close();
+  console.log("PASS: Grok Bot wakes at once and slow apps hold nobody back");
 })().catch((e) => {
   console.error(e);
   if (app) console.error(qs("body").textContent.trim().slice(0, 850));

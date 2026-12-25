@@ -21,11 +21,45 @@ copyFileSync('ui/credits.txt',assets+'Acknowledgments.txt');
 copyFileSync('macos/Daybreak.icns',assets+'Daybreak.icns');
 copyFileSync('macos/Info.plist',dest+'/Info.plist');
 writeFileSync(dest+'/PkgInfo','APPL????');
-// Native sign-in is an explicit first-run action. These files receive no
-// arguments or user text. The normal app never needs to launch Terminal.
-import {chmodSync} from 'node:fs';
-for(const [name,cmd] of [['Claude','claude auth login'],['Codex','codex login']]){
- const path=assets+name+' Login.command';
- writeFileSync(path, '#!/bin/zsh -f\nunset OPENAI_API_KEY ANTHROPIC_API_KEY XAI_API_KEY MODEL_API_KEY CLAUDECODE ANTHROPIC_AUTH_TOKEN OPENAI_BASE_URL ANTHROPIC_BASE_URL CODEX_API_KEY\npath=("$HOME/.local/bin" "$HOME/.volta/bin" "$HOME/.npm-global/bin" "$HOME/.bun/bin" "$HOME/.asdf/shims" /opt/homebrew/bin /usr/local/bin "$HOME"/.nvm/versions/node/v*/bin(NOn) $path)\n'+cmd+' && echo "Return to Daybreak and click Check connections."\n');
- chmodSync(path,0o755);
+// Setup runs in Terminal so the owner sees each official installer and signs in
+// with the provider directly. These files receive no arguments or user text.
+import {chmodSync,rmSync} from 'node:fs';
+const tools={
+ 'Claude Code':['claude','curl -fsSL https://claude.ai/install.sh | bash','claude auth status','claude auth login'],
+ 'Codex':['codex','curl -fsSL https://chatgpt.com/codex/install.sh | sh','codex login status','codex login'],
+ 'Grok Build':['grok','curl -fsSL https://x.ai/cli/install.sh | bash','[[ -s ${GROK_HOME:-$HOME/.grok}/auth.json ]]','grok login'],
+ 'Muse Code':['muse','curl -fsSL https://dev.meta.ai/install.sh | bash','muse usage','muse login'],
+};
+const setup=names=>`#!/bin/zsh -f
+unset OPENAI_API_KEY ANTHROPIC_API_KEY XAI_API_KEY MODEL_API_KEY META_API_KEY GROK_DEPLOYMENT_KEY CLAUDECODE ANTHROPIC_AUTH_TOKEN OPENAI_BASE_URL ANTHROPIC_BASE_URL CODEX_API_KEY
+find_tools(){ path=("$HOME/.local/bin" "$HOME/.volta/bin" "$HOME/.npm-global/bin" "$HOME/.bun/bin" "$HOME/.asdf/shims" "$HOME/.grok/bin" /opt/homebrew/bin /usr/local/bin "$HOME"/.nvm/versions/node/v*/bin(NOn) $start /Applications/Codex.app/Contents/Resources /Applications/ChatGPT.app/Contents/Resources); rehash }
+start=($path); done_list=(); todo=()
+connect(){
+  echo; echo "== $1"
+  find_tools
+  if ! command -v "$2" >/dev/null; then
+    echo "Not installed. The official installer is:"; echo "  $3"
+    if ! read -q "?Install it now? (y/n) "; then echo; todo+=("$1"); return; fi
+    echo; eval "$3"; find_tools
+    if ! command -v "$2" >/dev/null; then echo "$1 did not install. Read the message above."; todo+=("$1"); return; fi
+  fi
+  if eval "$4" >/dev/null 2>&1; then
+    \${single} && { echo "$1 is already signed in."; read -q "?Sign in again? (y/n) " && { echo; eval "$5"; }; echo; }
+  else echo "Sign in with your own account. Your browser may open."; eval "$5"; fi
+  if eval "$4" >/dev/null 2>&1; then echo "$1 is signed in."; done_list+=("$1"); else echo "$1 is not signed in yet."; todo+=("$1"); fi
+}
+single=${names.length===1}
+echo "Daybreak setup. Sign-ins stay with each provider's tool on this Mac."
+${names.map(n=>"connect "+[n,...tools[n]].map(v=>"'"+v+"'").join(' ')).join('\n')}
+echo; echo "Ready: \${(j:, :)done_list:-none}"
+(( \${#todo} )) && echo "Still to do: \${(j:, :)todo}"
+echo "Go back to Daybreak. It updates by itself."
+`;
+for(const old of ['Claude','Codex'])rmSync(assets+old+' Login.command',{force:true});
+const helpers=Object.fromEntries(Object.keys(tools).map(n=>[n,[n]]));
+// Muse Code needs its own paid plan, so only its own button sets it up.
+helpers.Everyone=['Claude Code','Codex','Grok Build'];
+for(const [name,names] of Object.entries(helpers)){
+ const path=assets+'Connect '+name+'.command';
+ writeFileSync(path,setup(names));chmodSync(path,0o755);
 }

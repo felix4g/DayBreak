@@ -8,6 +8,10 @@ For each request the native app writes a UTF-8 file named with a random 28-chara
 
 A folder test asks for a unique phrase. The app also recognizes the initial Daybreak connection test in a newly linked folder. No project content is used for that check. A matching phrase proves that someone with access can read and write the file. It does not authenticate that writer. Test and work files remain in the folders until removed by the owner.
 
+## Starting Grok Bot at once
+
+With a routine saved in **Connections**, Daybreak also sends each Grok Bot request to that routine as JSON: `task` holds the message, `reply_file` the exact file name to write in the folder and `ticket` the identifier. Only https addresses on grok.com, x.ai, cursor.sh and cursor.com are accepted, and redirects are refused. The address and key are stored in GrokBot.json beside Projects.json, readable only by your account. They are never in the workspace, an export or a prompt. An accepted request means the routine started, not that it finished.
+
 ## Token counts
 
 When a sync client has authoritative counts, it can put this optional first line before the answer.
@@ -32,7 +36,7 @@ A seat that cannot take work says so explicitly instead of going quiet. The whol
 
     DAYBREAK_USAGE_OUT
 
-Only that exact reply counts. An answer that mentions rate limits or quota is normal work. For the local tools, Daybreak reads the plan limit from the tool's own report. The desk is marked **Out of usage** until its reported reset, or for one hour when no reset is known. In a run or chat round you approved, a connected desk with usage left takes over and the thread records it. Outside an approved run, the step waits and offers **Hand this step to**. Other failures stop and show the error. A folder reply is a claim by whoever can write to the folder. It can move that desk's own turn but never approves, publishes or changes access.
+Only that exact reply counts. An answer that mentions rate limits or quota is normal work. For the local tools, Daybreak reads the plan limit from the tool's own report. The desk is marked **Out of usage** until its reported reset, or for one hour when no reset is known. In a run or chat round you approved, a connected desk with usage left takes over and the thread records it. Outside an approved run, the step waits and offers **Hand this step to**. In a group round, other failures are shown in the chat and the remaining desks continue. A single desk stops and offers **Try again**. A folder reply is a claim by whoever can write to the folder. It can move that desk's own turn but never approves, publishes or changes access.
 
 ## Passing and blocking
 

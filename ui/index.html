@@ -107,6 +107,7 @@
         <button data-action="wideChat" class="icon" aria-label="Expand team chat" title="Expand team chat"><i data-lucide="maximize-2"></i></button>
         <button data-action="exitChat" class="icon" aria-label="Close team chat"><i data-lucide="x"></i></button></div>
         <div id="chatPeople" aria-label="Choose a chat"></div>
+        <div id="setupBar" hidden></div>
         <div id="approvalBar" hidden></div>
         <div id="messages" role="log" aria-live="polite"></div>
         <div id="round" hidden></div>
@@ -120,7 +121,7 @@
           <label id="workRow" hidden><input type="checkbox" id="workMode" checked /><span>Work on files in <strong id="workName"></strong></span></label>
           <div id="mentions" class="row" aria-label="Choose who replies"><button class="flat tiny" data-action="mention" data-v="team">All</button><button class="flat tiny" data-action="mention" data-v="0">@Claude</button><button class="flat tiny" data-action="mention" data-v="1">@Grok</button><button class="flat tiny" data-action="mention" data-v="2">@Muse</button><button class="flat tiny" data-action="mention" data-v="3">@Codex</button></div>
           <small id="chatHint"></small>
-          <div class="between"><span><button class="flat tiny" data-action="direction">New direction</button></span><button class="primary" data-action="sendChat"><i data-lucide="send"></i>Review &amp; send</button></div>
+          <div class="between"><span><button class="flat tiny" data-action="direction">New direction</button></span><button class="primary" data-action="sendChat"><i data-lucide="send"></i>Send</button></div>
         </div>
       </aside>
     </main>

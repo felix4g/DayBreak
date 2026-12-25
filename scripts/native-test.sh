@@ -46,6 +46,27 @@ echo "codex" > from-codex.txt
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"codex done"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 S
+cat > "$HOME_DIR/.local/bin/grok" <<'S'
+#!/bin/bash
+env >> "$HOME/tools.env"
+printf '%s\n' "$(pwd -P)" "$@" > "$HOME/grok.args"
+if [ -f "$HOME/grok.out" ]; then
+  echo '{"type":"error","message":"Not signed in. To authenticate without a browser, run:\n  grok login --device-code"}'
+  echo 'Error: Not signed in.' >&2; exit 1
+fi
+while [ $# -gt 0 ]; do [ "$1" = --prompt-file ] && prompt="$(cat "$2")"; shift; done
+printf '{\n  "text": "grok read: %s",\n  "stopReason": "end_turn",\n  "is_error": false,\n  "usage": {"input_tokens": 1, "output_tokens": 2}\n}\n' "$prompt"
+S
+cat > "$HOME_DIR/.local/bin/muse" <<'S'
+#!/bin/bash
+env >> "$HOME/tools.env"
+[ "${1:-}" = usage ] && exit 0
+while [ $# -gt 0 ]; do [ "$1" = --prompt-file ] && prompt="$(cat "$2")"; shift; done
+echo '{"schema_version":1,"payload_type":"run.output.delta","payload":{"kind":"run_output_delta","text":"muse"}}'
+echo '{"schema_version":1,"payload_type":"run.usage","payload":{"kind":"run_usage","models":[{"model":"m","input_tokens":5,"cached_tokens":3,"output_tokens":1,"calls":1}]}}'
+printf '{"schema_version":1,"payload_type":"run.terminal.completed","payload":{"kind":"run_terminal","terminal":"completed","text":"muse read: %s","reason":null}}\n' "$prompt"
+S
+export XAI_API_KEY=PAID META_API_KEY=PAID GROK_DEPLOYMENT_KEY=PAID
 chmod +x "$HOME_DIR/.local/bin/"*
 xcrun clang -fobjc-arc -fblocks -Wall -Wno-undeclared-selector -Wno-unused-function tests/native.m -framework Foundation -framework AppKit -framework WebKit -framework CoreFoundation -lobjc -o build/native-test
 HOME="$HOME_DIR" CFFIXED_USER_HOME="$HOME_DIR" build/native-test

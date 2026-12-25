@@ -60,6 +60,30 @@ int main(void){
         NSDictionary *read=threadPosts(bytes(@"[{\"body\":\"**Muse: PASS**\",\"created_at\":\"2026-01-01T00:00:00Z\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":\"ALERT\",\"created_at\":\"2026-01-01T00:00:01Z\",\"user\":{\"login\":\"stranger\"}},{\"body\":null,\"user\":null}]"),200);
         check([read[@"items"] count]==1&&[read[@"items"][0][@"body"] isEqual:@"**Muse: PASS**"],"the GitHub thread keeps the owner's posts only");
         check(!threadPosts(bytes(@"{\"message\":\"limit\"}"),403)&&!threadPosts(bytes(@"{}"),200),"a refused thread request is an error");
+        // Grok Build and Muse Code answer from their own formats.
+        [prefs removeObjectForKey:key(@"folder",1)];
+        check([mode(1) isEqual:@"cli"]&&[connection(1)[@"mode"] isEqual:@"manual"],"Grok Build without a sign-in is not shown as connected");
+        [files() createDirectoryAtPath:join(home,@".grok") withIntermediateDirectories:YES attributes:nil error:NULL];
+        [files() createFileAtPath:join(home,@".grok/auth.json") contents:bytes(@"{\"user\":{}}") attributes:nil];
+        check([connection(1)[@"mode"] isEqual:@"cli"],"a signed-in Grok Build is connected");
+        err=nil;NSDictionary *grok=cliReply(1,callCLI(1,NO,@"hello grok",@"",&err),&err);
+        check(!err&&[grok[@"answer"] isEqual:@"grok read: hello grok"]&&[grok[@"usage"][0][@"output_tokens"] integerValue]==2,"Grok Build receives the message and its answer is read");
+        check(strstr(file(@"grok.args").UTF8String,"web_search")&&!strstr(file(@"grok.args").UTF8String,"hello grok"),"Grok chat keeps the message out of the process list");
+        err=nil;check(!callCLI(1,NO,@"x",@"edit",&err)&&err.length,"Grok Build gets no workspace access");
+        [files() createFileAtPath:join(home,@"grok.out") contents:bytes(@"") attributes:nil];
+        err=nil;callCLI(1,NO,@"x",@"",&err);
+        check([err hasPrefix:@"Sign-in needed. Grok Build"],"an expired sign-in says so");
+        check(![mode(2) isEqual:@"cli"],"Muse Code is never used unless it was chosen");
+        [prefs setBool:YES forKey:key(@"direct",2)];
+        err=nil;NSDictionary *muse=cliReply(2,callCLI(2,NO,@"hello muse",@"",&err),&err);
+        check(!err&&[muse[@"answer"] isEqual:@"muse read: hello muse"]&&[muse[@"usage"][0][@"input_tokens"] integerValue]==5,"Muse Code receives the message and its answer is read");
+        check([connection(2)[@"mode"] isEqual:@"cli"],"a signed-in Muse Code is connected");
+        check(!strstr(file(@"tools.env").UTF8String,"PAID"),"paid keys never reach the tools");
+        // The Grok Bot routine address and key.
+        store=join(home,@"Projects.json");
+        check(wakeAddress(@"https://api.grok.com/hook/1")&&!wakeAddress(@"http://api.grok.com/x")&&!wakeAddress(@"https://grok.com@evil.example/x")&&!wakeAddress(@"https://notgrok.com/x"),"only the provider's own address is accepted");
+        check(!wakeSettings()&&writePrivate(encode(@{@"url":@"https://api.grok.com/hook/1",@"key":@"k"}),wakeFile())&&wakeSettings(),"the routine is stored in a private file");
+        struct stat wm;check(!lstat(wakeFile().fileSystemRepresentation,&wm)&&(wm.st_mode&0777)==0600,"only the owner can read the routine key");
         NSTask *stuck=[NSTask new];stuck.executableURL=[NSURL fileURLWithPath:@"/bin/bash"];
         stuck.arguments=@[@"-c",@"trap '' TERM; while :; do sleep 1; done"];
         [stuck launchAndReturnError:NULL];usleep(300000);stopTask(stuck);

@@ -457,3 +457,15 @@ test("the GitHub thread shows who wrote to whom and who was asked", () => {
   assert.deepEqual(Object.keys(asks(posts)), ["0", "1", "2"]);
   assert.equal(asks(posts)[0].by, 3);
 });
+
+test("an app that takes long holds the round only briefly", () => {
+  const m = startRound({ target: "team", topic: "x", seats: [0, 1, 3, 0] });
+  m.turns[0].state = "done";
+  m.turns[2].state = "done";
+  Object.assign(m.turns[1], { state: "live", ticket: "t", sentAt: 1000 });
+  assert.deepEqual(startable(m, [], 2000), []);
+  assert.deepEqual(
+    startable(m, [], 200000).map((t) => t.part),
+    ["close"],
+  );
+});
