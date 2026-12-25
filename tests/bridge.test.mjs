@@ -34,6 +34,7 @@ test("native source stays within the CocoaAPI NSString subset", () => {
     assert.equal(api.includes(sel), false);
     assert.equal(native.includes(sel), false);
   }
+  assert(native.indexOf("static NSData *encode") < native.indexOf("static void emitStream"));
 });
 
 import {

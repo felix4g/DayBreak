@@ -30,6 +30,10 @@ static NSString *clipText(NSString *s,NSUInteger maxBytes){
     NSString *out=[NSString stringWithUTF8String:buf];free(buf);
     return out?:s;
 }
+static NSFileManager *files(void){return [NSFileManager defaultManager];}
+static NSString *key(NSString *purpose, NSInteger n){return [NSString stringWithFormat:@"%@-%ld",purpose,(long)n];}
+static NSData *encode(id x){return [NSJSONSerialization dataWithJSONObject:x options:0 error:NULL];}
+static id decode(NSData *data){return data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;}
 static void emitStream(NSInteger seat,NSString *chunk,BOOL isErr){
     if(!office||!chunk.length)return;
     NSDictionary *payload=@{@"seat":@(seat),@"chunk":chunk,@"stderr":@(isErr)};
@@ -40,10 +44,6 @@ static void emitStream(NSInteger seat,NSString *chunk,BOOL isErr){
         [office evaluateJavaScript:js completionHandler:nil];
     });
 }
-static NSFileManager *files(void){return [NSFileManager defaultManager];}
-static NSString *key(NSString *purpose, NSInteger n){return [NSString stringWithFormat:@"%@-%ld",purpose,(long)n];}
-static NSData *encode(id x){return [NSJSONSerialization dataWithJSONObject:x options:0 error:NULL];}
-static id decode(NSData *data){return data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;}
 #include "Recovery.h"
 static NSString *env(NSString *k){return [NSProcessInfo processInfo].environment[k];}
 static void warning(NSString *title,NSString *note){
