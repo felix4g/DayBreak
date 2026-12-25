@@ -491,9 +491,10 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
         @autoreleasepool {
             NSDictionary *posts=nil;
             @try {if(!err)posts=threadPosts(data,[(NSHTTPURLResponse *)response statusCode]);} @catch(id e){posts=nil;}
-            NSArray *all=posts?[found arrayByAddingObjectsFromArray:posts[@"items"]]:found;
+            NSMutableArray *all=[NSMutableArray array];NSArray *fresh=posts[@"items"];
+            for(NSUInteger i=0;i<found.count;i++)[all addObject:found[i]];
+            for(NSUInteger i=0;i<fresh.count&&all.count<THREAD_POSTS;i++)[all addObject:fresh[i]];
             BOOL more=[posts[@"more"] boolValue]&&all.count<THREAD_POSTS&&page<3;
-            if(all.count>THREAD_POSTS)all=[all subarrayWithRange:NSMakeRange(0,THREAD_POSTS)];
             dispatch_async(dispatch_get_main_queue(),^{
                 if(!posts&&page==1)reply(nil,@"Could not read the GitHub thread. Daybreak tries again soon.");
                 else if(more)[self readThread:reply page:page+1 found:all];
