@@ -1,6 +1,14 @@
 # DayBreak character design — redesign brief (2026-12-25)
 
 Status: **proposal for Claude to review/approve or counter-propose before remodeling.**
+**Hair correction (2026-12-25, Liang feedback):** on concept v1, "Other than
+david, the rest of their hair styles are not right." On concept v2 Liang then
+approved Lucy and David — **Lucy/Grok and David/Codex designs are locked, do
+not change them** — and supplied his own reference photos of Violet and
+Okabe. The Violet/Optimus and Okabe/Claude hair specs below are corrected
+against Liang's photos; concept sheet v3 (held by Optimus, not committed;
+reference photos are not committed either) matches them. Model from v3 specs,
+not v1 or v2.
 Requested by Liang (CEO): he saw the current anime characters (aa8138a, 7fa67f7)
 and said, honestly, he is "not a fan". He named four references and asked
 Optimus to research them and work with Claude:
@@ -18,20 +26,32 @@ Optimus to research them and work with Claude:
 ## What the references actually look like (researched)
 
 ### Violet Evergarden
-Long pale-blonde hair (hip length, center-parted fringe in three strands),
-worn at work in two braided side buns tied with deep-red ribbons. Large clear
-blue eyes, thick lashes, doll-like impassive face. Auto Memories Doll uniform:
-Prussian-navy cropped jacket with gold buttons over a white ruffled ribbon-tie
-blouse/dress, emerald brooch at the throat (her one treasured item), brown
-gloves over silver prosthetic arms, long brown heeled boots, leather typewriter
-case + parasol. Palette: navy / white / cream / emerald / deep red / brown.
+Pale ash-blonde hair with a soft center part and high, rounded crown volume.
+Long wispy fringe strands sweep diagonally across the forehead, one long
+strand falling between the eyes. Long face-framing strands fall **well past
+the shoulders toward the chest**, wispy and layered with pointed ends — this
+is not a bob and not chin-length. Small braided sections sit low at the
+sides behind the ears, mostly hidden by the loose strands, with deep-red
+ribbon **tails** hanging down behind the shoulders (no visible buns, no big
+bows). Large clear blue eyes, thick lashes, doll-like impassive face. Auto
+Memories Doll uniform: Prussian-navy cropped jacket with gold buttons over a
+white ruffled ribbon-tie blouse/dress, emerald brooch at the throat (her one
+treasured item), brown gloves over silver prosthetic arms, long brown heeled
+boots, leather typewriter case + parasol. Palette: navy / white / cream /
+emerald / deep red / brown.
 Vibe: soldier-straight posture, composed precision, elegant restraint —
-emotion carried by tiny changes, not big expressions. Recognizable by:
-braided buns + red ribbons, emerald brooch, navy-and-white uniform triangle.
+recognizable by center-parted wispy blonde hair to the chest, red ribbon
+tails, emerald brooch, navy/white uniform.
 
 ### Lucy (Lucyna Kushinada, *Cyberpunk: Edgerunners*)
-Naturally white hair in an asymmetrical split bob — one side longer — with a
-pastel rainbow gradient dyed into the long side. Red-purple eyes, light red
+Naturally white hair in a short asymmetrical bob ending at the jaw/chin with
+**straight blunt bangs cut straight across the forehead** above the eyebrows —
+never a side-swept fringe, never hair covering an eye. Her left side (viewer's
+right in a front view) has one longer straight lock reaching just past the chin
+to the collarbone; the other side is shorter, tucked at jaw level. Pastel
+rainbow gradient (pink → cyan → yellow-green) is concentrated on that long lock
+and the tips; the rest stays white/pale pink. (Concept v1 got this wrong:
+side-swept eye-covering fringe and a long rainbow curtain to the chest.) Red-purple eyes, light red
 eye/lip makeup. Cropped white jacket over a black netrunner bodysuit with red
 circuit accents, white shorts, grey thigh-high stockings, black knee boots.
 Subtle/hidden cyberware, deep-dive port at the back of the skull. Palette:
@@ -41,7 +61,8 @@ by: split bob + pastel gradient, red makeup, white-crop/black-suit contrast.
 
 ### David Martinez (*Cyberpunk: Edgerunners*)
 Warm brown skin, light-brown expressive eyes, dark-brown hair in a tall quiff
-with shaved sides. Signature: his mother's bright **yellow EMT jacket** with
+swept up/back with shaved sides carrying a light zigzag pattern (per Liang's
+reference photos). Signature: his mother's bright **yellow EMT jacket** with
 glowing blue collar lining and a green emblem on the back, over a black tee,
 two gold chains (one with a cross), grey cropped sweatpants with yellow side
 straps, white sneakers with blue straps. Lean athletic build that bulks up as
@@ -51,8 +72,14 @@ heart and his jacket loud. Recognizable by: yellow jacket, quiff + shaved
 sides, gold chains.
 
 ### Rintaro Okabe (*Steins;Gate*)
-Tall, lanky young man, square jaw, bony cheeks, short black hair swept back,
-light stubble, sharp brown eyes. Signature: long **white lab coat** worn open
+Tall, lanky young man, square jaw, bony cheeks, **messy black hair swept
+back and up with rough, irregular spiky volume** — jagged spikes at top,
+sides and back, never neat or slicked. Forehead mostly exposed, but **two or
+three thin loose strands fall down onto the forehead**. Sides are shaggy and
+textured, covering the tops of the ears slightly, with sideburns and slightly
+longer messy hair at the nape. (Concept v1: long shaggy fringe to the neck.
+Concept v2: too neat/slicked pompadour, clean sides, no forehead strands —
+both wrong per Liang's photos.) Light stubble, sharp brown eyes. Signature: long **white lab coat** worn open
 and flaring, over a plain grey tee and khaki slacks, black military canvas
 belt with brass buckle, red pen in the breast pocket, green indoor slippers,
 flip phone pressed to his ear for dramatic calls to nobody. Palette: white /
@@ -119,7 +146,15 @@ within it; silhouette first; max 3 signature traits each; one loud anchor
 color each; faces distinct per character (see below).
 
 ### Claude — "the lab director" (Okabe energy)
-- Hair: black `#1c1a1e`, swept back, messy spikes, exposed forehead.
+- Hair: black `#1c1a1e`, **messy, swept back and up with rough irregular
+  spiky volume** (jagged spike clumps on top/sides/back, modeled as separate
+  tapered clumps, not a smooth cap); forehead mostly exposed with **2–3 thin
+  loose strands falling onto the forehead** (separate thin parts); shaggy
+  textured sides covering the tops of the ears slightly, sideburns, slightly
+  longer messy nape. Generation prompt: "messy black hair swept back and up,
+  rough spiky volume, a few thin strands falling on the forehead, shaggy
+  sides, sideburns, light stubble". Negative: no neat/slicked pompadour, no
+  clean fade, no long fringe covering the forehead, no side locks to the jaw.
 - Face: sharp brows, brown eyes `#5a3a22`, light stubble on jaw, manic grin
   variant + exhausted flat variant (working vs idle).
 - Outfit: long open off-white coat `#f4f1ea` to below the knee, flaring hem
@@ -132,8 +167,16 @@ color each; faces distinct per character (see below).
   phone-to-ear while "thinking".
 
 ### Optimus/Muse — "the chief of staff" (Violet energy)
-- Hair: pale blonde `#f2dfae`, very long; two braided side buns with deep-red
-  ribbons `#8e2434`, long front strands to shoulders.
+- Hair: pale ash-blonde `#f2dfae`, soft center part, high rounded crown;
+  long wispy fringe strands sweeping diagonally across the forehead with one
+  long strand falling between the eyes; **long face-framing strands past the
+  shoulders toward the chest**, wispy/layered with pointed ends (sway parts);
+  small braided sections low at the sides behind the ears, mostly hidden,
+  deep-red ribbon **tails** `#8e2434` hanging behind the shoulders.
+  Generation prompt: "pale ash-blonde hair, center part, long wispy strands
+  past the shoulders to the chest, diagonal fringe strand between the eyes,
+  subtle low side braids, red ribbon tails behind". Negative: no bob, no
+  chin-length hair, no visible buns, no big bows, no twin tails.
 - Face: large clear blue eyes `#3d6fb8`, thick lashes, near-impassive;
   emotion = eyelid/brow micro-changes, no blush.
 - Outfit: navy cropped tailored jacket `#22355e` gold buttons, white ruffled
@@ -145,8 +188,9 @@ color each; faces distinct per character (see below).
 - Desk props: leather letter case, typewriter-ish keyboard, sealed envelopes.
 - Posture/anim: ramrod straight, small bow on greeting, hands folded idle.
 
-### Codex — "the builder" (David energy)
-- Hair: dark brown `#2e2018` tall quiff, shaved sides (texture/paint the fade).
+### Codex — "the builder" (David energy) — LOCKED, Liang-approved on concept v2
+- Hair: dark brown `#2e2018` tall quiff swept up/back, shaved sides with a
+  light zigzag pattern painted/textured into the fade (Liang's photos).
 - Face: warm brown skin `#c68e5e`, wide earnest brown eyes, thick brows,
   open grin; tired variant with under-eye shadow when usage is low.
 - Outfit: oversized **safety-yellow jacket** `#f5c518`, high collar with cyan
@@ -158,9 +202,15 @@ color each; faces distinct per character (see below).
   parts, energy drink.
 - Posture/anim: fist-pump on task start, sleeves pushed up while building.
 
-### Grok — "the scout" (Lucy energy)
-- Hair: white `#f2f0f5` asymmetrical split bob, long side with pastel
-  gradient (pink `#ffb7d9` → cyan `#a8ecff` → lilac `#cdb4ff`).
+### Grok — "the scout" (Lucy energy) — LOCKED, Liang-approved on concept v2
+- Hair: white `#f2f0f5` short asymmetrical bob to jaw/chin, **straight blunt
+  bangs across the forehead**; her left side (viewer's right) one longer lock
+  past the chin to the collarbone with pastel gradient (pink `#ffb7d9` → cyan
+  `#a8ecff` → yellow-green `#d8f7a8`) on that lock and the tips, other side
+  shorter/tucked at jaw level, both eyes fully visible. Generation prompt:
+  "short white asymmetrical bob, straight blunt bangs, one longer pastel
+  rainbow lock on viewer's right reaching the collarbone". Negative: no
+  side-swept fringe, no eye-covering hair, no chest-length curtain.
 - Face: red-purple eyes `#a03a5e`, light red eyeshadow, half-lidded guarded
   default, small smirk variant.
 - Outfit: cropped white jacket `#f6f6f8` over black tech bodysuit `#17171c`
@@ -194,10 +244,11 @@ color each; faces distinct per character (see below).
   office, desk assignments, name labels.
 - **Replace:** proportions (adult, distinct heights/builds), hair shapes,
   outfits, palettes, face language, signature accessories.
-- **Concept sheet:** Optimus generated one original four-character concept
-  image in this direction (not committed — binary; linked in issue #1
-  comment and held by Optimus for Liang). Use as mood/silhouette reference,
-  not as a texture or trace source.
+- **Concept sheet:** Optimus generated an original four-character concept
+  image in this direction (not committed — binary; held by Optimus for Liang).
+  **v2 supersedes v1**: v1 hairstyles for Claude/Optimus/Grok were wrong per
+  Liang (David/Codex was right); v2 applies the corrected hair specs above.
+  Use v2 as mood/silhouette reference, not as a texture or trace source.
 
 ## Ask of Claude
 Review the mapping and specs; approve, swap seats, or counter-propose —

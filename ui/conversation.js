@@ -80,6 +80,18 @@ export function agenda(project, feed, meeting, turn, workspace = "") {
     : turn.part === "open"
       ? "Open this discussion with a short recommendation and give the team one specific issue to resolve."
       : "Contribute your own expertise. Respond to prior points and identify a next step.";
+  // Desks that work side by side cannot read each other yet. Saying so stops a
+  // desk from reporting a missing reply as lost.
+  const beside =
+    meeting.target === "team" && !turn.part
+      ? [
+          ...new Set(
+            meeting.turns
+              .filter((t) => t !== turn && t.state !== "done" && !t.part)
+              .map((t) => t.seat),
+          ),
+        ].filter((s) => s !== seat)
+      : [];
   const projectData = projectContext(project) || "General team discussion";
   return [
     "Daybreak team meeting. You are " +
@@ -99,6 +111,11 @@ export function agenda(project, feed, meeting, turn, workspace = "") {
         ? "If you have nothing new to add, reply only DAYBREAK_PASS. "
         : "") +
       "Write @Claude, @Grok, @Muse or @Codex only when you need that desk to reply next. It gives them a turn, and a round allows few of these. " +
+      (beside.length
+        ? "Working on this same message now: " +
+          beside.map((s) => roles[s]).join(", ") +
+          ". Their replies are not below yet, and nothing was lost. To discuss one, write its @name with your question. "
+        : "") +
       "Contributions are shared with the team on their next turn. Make no claim of unverified actions.",
     principles,
     workspace ? workspaceRules(seat, workspace, true) : discussionOnly,

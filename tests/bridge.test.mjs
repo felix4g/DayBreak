@@ -494,3 +494,111 @@ test("the arcade and workshop can be reached and left", () => {
       assert.deepEqual([t.x, t.z], [seat, -2]);
     }
 });
+
+test("without Claude, Everyone has no opener or closer and works side by side", () => {
+  // present("team") drops offline desks, so Claude offline leaves [1, 2, 3].
+  const m = startRound({ target: "team", topic: "x", seats: [1, 2, 3] });
+  assert.deepEqual(
+    m.turns.map((t) => t.part),
+    ["", "", ""],
+  );
+  assert.deepEqual(begin(m), [1, 2, 3]);
+  for (const turn of m.turns) {
+    const prompt = agenda(null, [], m, turn);
+    assert(!prompt.includes("Open this discussion"));
+    assert(!prompt.includes("Close the meeting"));
+  }
+  const solo = startRound({ target: "team", topic: "x", seats: [2] });
+  assert.equal(solo.turns[0].part, "");
+  // Claude connected with a middle desk offline keeps the bookends.
+  const partial = startRound({ target: "team", topic: "x", seats: [0, 3, 0] });
+  assert.deepEqual(
+    partial.turns.map((t) => t.part),
+    ["open", "", "close"],
+  );
+  // A round saved with the old mislabeling is repaired on reopen, but a
+  // turn another desk legitimately took over keeps its part.
+  const saved = startRound({ target: "team", topic: "x", seats: [1, 2, 3] });
+  saved.turns[0].part = "open";
+  Object.assign(saved.turns[2], { part: "close" });
+  assert.deepEqual(
+    reopen(saved).turns.map((t) => t.part),
+    ["", "", ""],
+  );
+  const covered = startRound({
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+  });
+  Object.assign(covered.turns[4], { seat: 3, from: 0 });
+  assert.equal(reopen(covered).turns[4].part, "close");
+});
+test("invites see mentions in brackets and quotes, not addresses", () => {
+  assert.deepEqual(mentioned("[@Codex] please"), [3]);
+  assert.deepEqual(mentioned('"@Codex" and \'@Muse\''), [3, 2]);
+  assert.deepEqual(mentioned("`@Grok` {@Claude} <@Codex> “@Muse”"), [
+    1, 0, 3, 2,
+  ]);
+  assert.deepEqual(mentioned("Mail a@codex.com or team@claude.com"), []);
+  const m = startRound({ target: "0", topic: "x", seats: [0] });
+  begin(m);
+  end(m);
+  assert.deepEqual(invite(m, 0, "Next: [@Codex] to build it", [3]), [3]);
+});
+test("reopening a waiting folder turn restores its sent time", () => {
+  const before = Date.now();
+  const old = reopen({
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+    index: 1,
+    ticket: "abc",
+    binding: "b",
+  });
+  assert(Number.isFinite(old.turns[1].sentAt));
+  assert(old.turns[1].sentAt >= before && old.turns[1].sentAt <= Date.now());
+  // A real saved sent time is kept, not restarted.
+  const kept = reopen({
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+    index: 1,
+    ticket: "abc",
+    binding: "b",
+    sentAt: 12345,
+  });
+  assert.equal(kept.turns[1].sentAt, 12345);
+  // Current-format rounds saved without a sent time get one too, so the
+  // patience limit can still free Claude's close.
+  const m = startRound({ target: "team", topic: "x", seats: [0, 1, 2, 3, 0] });
+  m.turns[0].state = "done";
+  m.turns[2].state = "done";
+  m.turns[3].state = "done";
+  Object.assign(m.turns[1], { state: "live", ticket: "t", sentAt: "soon" });
+  const reopened = reopen(m);
+  assert(Number.isFinite(reopened.turns[1].sentAt));
+  assert.deepEqual(startable(reopened, [], Date.now()), []);
+  assert.deepEqual(
+    startable(reopened, [], reopened.turns[1].sentAt + 200000).map(
+      (t) => t.part,
+    ),
+    ["close"],
+  );
+});
+
+test("desks working side by side are told whose replies are still coming", () => {
+  const m = startRound({ target: "team", topic: "Hello", seats: [0, 1, 2, 3, 0] });
+  const [open, grok, muse, codex, close] = m.turns;
+  const text = (t) => agenda(null, [], m, t);
+  assert.doesNotMatch(text(open), /Working on this same message now/);
+  finishTurn(open);
+  for (const t of [grok, muse, codex]) t.state = "live";
+  assert.match(text(muse), /now: Grok Bot, Codex\. Their replies are not below yet/);
+  finishTurn(grok);
+  assert.match(text(muse), /now: Codex\. /);
+  finishTurn(muse);
+  finishTurn(codex);
+  assert.doesNotMatch(text(close), /Working on this same message now/);
+  const named = startRound({ target: "named", topic: "Hello", seats: [1, 2] });
+  assert.doesNotMatch(agenda(null, [], named, named.turns[1]), /Working on this same/);
+});
