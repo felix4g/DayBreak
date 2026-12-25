@@ -180,3 +180,37 @@ test("only founder prefixes choose who speaks in the shared room", () => {
     }).includes("Close the meeting"),
   );
 });
+
+import { prepareRestore } from "../ui/recovery.js";
+test("restoring an old workspace cannot replay jobs, roll back usage or resume a chat", () => {
+  const old = {
+    projects: [
+      {
+        id: "p",
+        brief: "Demo",
+        tasks: outline.map(([seat]) => ({
+          seat,
+          answer: "",
+          ticket: "old",
+          binding: "old",
+        })),
+      },
+    ],
+    current: "p",
+    threads: {
+      p: { meeting: { ticket: "old" }, feed: [{ seat: 0, text: "first" }] },
+    },
+    drafts: { p: "unsent" },
+    checks: { 1: { state: "waiting" } },
+  };
+  const now = { ledger: [{ stage: "test" }], checks: {} };
+  const result = prepareRestore(old, now);
+  assert.equal(result.ledger, now.ledger);
+  assert.equal(result.checks, now.checks);
+  assert.equal(result.threads.p.meeting, null);
+  assert.equal(result.threads.p.feed[0].text, "first");
+  assert.equal(result.drafts.p, "unsent");
+  assert(result.projects[0].tasks.every((t) => !t.ticket && !t.binding));
+  assert.equal(old.projects[0].tasks[0].ticket, "old");
+  assert.throws(() => prepareRestore({ projects: [{ id: "bad" }] }, now));
+});

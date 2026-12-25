@@ -1,3 +1,4 @@
+import { prepareRestore } from "./recovery.js";
 import { recipients, seatsFor, agenda, transcript } from "./conversation.js";
 import { clockMode, countTokens, summarize, unpackReply } from "./activity.js";
 import { importProject } from "./import.js";
@@ -434,18 +435,25 @@ function resetRun() {
   delays.forEach(clearTimeout);
   delays = [];
 }
+function workspace() {
+  return {
+    schema: 2,
+    projects,
+    current: project?.id || "",
+    ledger,
+    checks,
+    threads,
+    draft: $("#brief")?.value ?? draft,
+    drafts: Object.fromEntries(draftChat),
+    chatOpen: !$("#teamroom").hidden,
+  };
+}
+let restoring = false,
+  preview = null;
 function persist() {
+  if (restoring) return;
   window
-    .daybreakPost("store", {
-      projects,
-      current: project?.id || "",
-      ledger,
-      checks,
-      threads,
-      draft: $("#brief")?.value ?? draft,
-      drafts: Object.fromEntries(draftChat),
-      chatOpen: !$("#teamroom").hidden,
-    })
+    .daybreakPost("store", workspace())
     .catch((e) =>
       tell(
         e.message ||
@@ -662,10 +670,114 @@ function board() {
       "</div>",
   );
 }
+async function recovery() {
+  preview = null;
+  const { items } = await post("snapshots");
+  show(
+    "Local recovery",
+    '<div class="between"><div><strong>Only on this Mac</strong><small>Projects, replies, team chat and drafts</small></div>' +
+      btn(
+        "showRecovery",
+        "Show in Finder",
+        "secondary tiny",
+        "",
+        "folder-open",
+      ) +
+      "</div>" +
+      '<p class="detail">Daybreak keeps the latest save from each of the last 24 active 15-minute windows. Saved points stay until you remove them in Finder.</p>' +
+      btn("checkpoint", "Save recovery point", "primary", "", "save") +
+      (items
+        .sort((a, b) => b.at - a.at)
+        .map(
+          (item) =>
+            '<button class="task" data-action="preview" data-v="' +
+            esc(item.name) +
+            '"><div class="grow"><strong>' +
+            esc(new Date(item.at).toLocaleString()) +
+            "</strong><small>" +
+            (item.manual ? "Saved" : "Automatic") +
+            " · " +
+            Math.ceil(item.size / 1024) +
+            " KB</small></div><span>Review</span>" +
+            icon("chevron-right") +
+            "</button>",
+        )
+        .join("") ||
+        "<small>Automatic copies begin with your first save.</small>"),
+  );
+}
+async function previewPoint(name) {
+  const point = prepareRestore(
+    await post("readSnapshot", { name }),
+    workspace(),
+  );
+  const messages = Object.values(point.threads).reduce(
+    (count, t) => count + t.feed.length,
+    0,
+  );
+  preview = point;
+  show(
+    "Review recovery point",
+    '<div class="between"><strong>' +
+      point.projects.length +
+      " projects · " +
+      messages +
+      " messages</strong></div>" +
+      point.projects
+        .slice(0, 5)
+        .map((p) => '<div class="bulletin">' + esc(label(p)) + "</div>")
+        .join("") +
+      '<p class="detail">Restore replaces projects, team chat and drafts. Daybreak first keeps a separate copy of your current workspace. Usage and connection settings stay current. Restored work is paused.</p>' +
+      '<div class="actions">' +
+      btn("restore", "Save current &amp; restore", "primary") +
+      btn("recovery", "Back", "secondary") +
+      "</div>",
+  );
+}
+async function restorePoint() {
+  if (!preview || restoring) return;
+  if (
+    automation ||
+    samplePlaying ||
+    running.size ||
+    probing.size ||
+    Object.values(threads).some((t) => t?.meeting) ||
+    projects.some((p) => p.tasks.some((t) => t.ticket)) ||
+    Object.values(checks).some((c) => c?.state === "waiting")
+  )
+    return tell(
+      "Finish or cancel pending requests and connection checks before restoring.",
+    );
+  const old = workspace(),
+    next = prepareRestore(preview, old);
+  clearTimeout(saveTimer);
+  restoring = true;
+  try {
+    await post("checkpoint", old);
+    await post("store", next);
+    resetRun();
+    projects = next.projects;
+    project = projects.find((p) => p.id === next.current);
+    for (const id of Object.keys(threads)) delete threads[id];
+    Object.assign(threads, next.threads);
+    draftChat.clear();
+    for (const [id, val] of Object.entries(next.drafts)) draftChat.set(id, val);
+    draft = next.draft;
+    if ($("#brief")) $("#brief").value = draft;
+    close();
+    preview = null;
+    paint();
+    openTeam(next.chatOpen, false);
+    tell("Restored. Your previous workspace is saved in Recovery.");
+  } finally {
+    restoring = false;
+  }
+}
 function history() {
   show(
     "Projects",
-    '<div class="between"><span class="detail">Saved on this Mac</span>' +
+    '<div class="between">' +
+      btn("recovery", "Recovery", "flat tiny", "", "history") +
       '<div class="row">' +
       btn("import", "Import", "secondary", "", "folder-open") +
       btn("new", "New project", "primary", "", "plus") +
@@ -1979,7 +2091,7 @@ document.addEventListener("click", async (e) => {
     v = b?.dataset.v,
     i = Number(v);
   if (a !== "rooms") rooms(false);
-  if (!a || b.disabled) return;
+  if (!a || b.disabled || restoring) return;
   let p = project;
   try {
     if (
@@ -2000,6 +2112,28 @@ document.addEventListener("click", async (e) => {
       return;
     }
     switch (a) {
+      case "recovery":
+        await recovery();
+        break;
+      case "checkpoint":
+        b.disabled = true;
+        try {
+          await post("checkpoint", workspace());
+          await recovery();
+          tell("Recovery point saved on this Mac.");
+        } finally {
+          b.disabled = false;
+        }
+        break;
+      case "showRecovery":
+        await post("showRecovery");
+        break;
+      case "preview":
+        await previewPoint(v);
+        break;
+      case "restore":
+        await restorePoint();
+        break;
       case "skipChat":
         skipTurn();
         break;
@@ -2347,6 +2481,7 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 window.daybreakMenu = (choice) => {
+  if (restoring) return;
   if (modal.open) {
     if (modal.querySelector("textarea:not([readonly])")?.value) {
       tell("Finish this edit before changing screens.");
@@ -2365,6 +2500,7 @@ window.daybreakMenu = (choice) => {
   if (choice === "connect") connect();
   if (choice === "projects") history();
   if (choice === "help") how();
+  if (choice === "recovery") recovery().catch((e) => tell(e.message));
 };
 paint();
 if (initial.chatOpen !== false) openTeam(true, false);

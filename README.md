@@ -29,3 +29,11 @@ Use Node.js 22 or newer and npm. The native build requires macOS with Xcode Comm
 The output is build/Daybreak.app and build/Daybreak-2.0-macOS.zip. Tests use a simulated bridge and do not spend provider credits. Dependencies and notices are in package-lock.json and [ui/credits.txt](ui/credits.txt). To continue on your own Mac with Claude Code, open **Continue-with-Claude.command** inside the full source directory or ask Claude Code to follow [HANDOFF.md](HANDOFF.md).
 
 Projects, local chat, connection tests and the ledger are in ~/Library/Application Support/Daybreak/Projects.json. Folder bindings are local app preferences. Project Markdown exports do not contain the team chat or usage history. Never check project data, sync folders, credentials or logs into a public repository.
+
+## Recovery on this Mac
+
+Open **Projects → Recovery**, the founder avatar, or **File → Recovery**. The first time you open a previous workspace, Daybreak makes a pre-upgrade copy. Changes update a rolling copy in ~/Library/Application Support/Daybreak/Recovery. The latest 24 active 15-minute windows are retained. **Save recovery point** keeps a separate snapshot until you remove it in Finder. Disk space depends on project size. Local JSON is plain text protected by account permissions. Keep this folder outside shared or cloud-synced directories.
+
+**Review** shows the contents before a restore. Finish or cancel outstanding requests first. Daybreak saves the current workspace separately before restoring projects, messages and drafts. Old provider requests stay detached. Usage history and connection settings stay current. If the main project file cannot open, quit Daybreak, preserve the damaged file and copy a recovery JSON file into the parent Daybreak folder as Projects.json. Reopening does not send new requests. These local copies cannot protect against losing the Mac or its disk.
+
+The public repository contains tested source changes. It never receives workspace saves or recovery files. Follow [AGENTS.md](AGENTS.md) when making changes with a coding assistant.

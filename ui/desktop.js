@@ -17,6 +17,10 @@ if(!globalThis.crypto?.randomUUID){
     const msg=document.createElement('div');
     msg.style.cssText='margin:8vh auto;width:min(520px,90%);font:16px/1.6 system-ui';
     msg.textContent='Daybreak could not open your workspace. '+String(e?.message||e);
+    const reveal=document.createElement("button");
+    reveal.textContent="Show Recovery in Finder";
+    reveal.onclick=()=>window.daybreakPost("showRecovery").catch(()=>{reveal.textContent="Open ~/Library/Application Support/Daybreak/Recovery in Finder";});
+    msg.appendChild(document.createElement("br"));msg.appendChild(reveal);
     document.body.replaceChildren(msg);
   }
 })();

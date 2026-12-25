@@ -5,7 +5,8 @@ const html = fs.readFileSync(
   "build/Daybreak.app/Contents/Resources/Office.html",
   "utf8",
 );
-let cache = {},
+let points = [],
+  cache = {},
   exported = "",
   orders = [],
   saved = [],
@@ -17,6 +18,20 @@ let useFolders = false,
   testCode = "";
 const calls = async ({ action, params }) => {
   switch (action) {
+    case "snapshots":
+      return {
+        items: points.map((s, i) => ({
+          name: String(i),
+          at: 1000 * i,
+          manual: true,
+          size: 1024,
+        })),
+      };
+    case "checkpoint":
+      points.push(structuredClone(params));
+      return {};
+    case "readSnapshot":
+      return structuredClone(points[Number(params.name)]);
     case "load":
       return structuredClone(cache);
     case "store":
@@ -129,7 +144,12 @@ const wake = async () => {
   assert(!qs("#modal").textContent.includes("Download for Mac"));
   click("close");
   click("example");
-  await new Promise((res) => setTimeout(res, 150));
+  for (
+    let attempts = 0;
+    attempts < 100 && !cache.projects[0].tasks.every((t) => t.answer);
+    attempts++
+  )
+    await new Promise((res) => setTimeout(res, 15));
   await wake();
   assert(cache.projects[0].tasks.every((t) => t.answer));
   assert.equal(cache.ledger.length, 0);
@@ -329,6 +349,29 @@ const wake = async () => {
   assert(!doc().body.classList.contains("wideChat"));
   console.log(
     "PASS: shared room, multi-mentions, skip, draft recovery and expanded chat",
+  );
+  app.window.daybreakMenu("recovery");
+  await wake();
+  click("checkpoint");
+  await wake();
+  assert.equal(points.length, 1);
+  click("close");
+  click("chat");
+  qs("#say").value = "a newer draft";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("recovery", "header ");
+  await wake();
+  click("preview");
+  await wake();
+  const runs = orders.length;
+  click("restore");
+  await wake();
+  assert.equal(points.length, 2);
+  assert.equal(points[1].drafts[cache.current], "a newer draft");
+  assert.equal(cache.drafts[cache.current], "@Muse Next question");
+  assert.equal(orders.length, runs);
+  console.log(
+    "PASS: manual restore saves the previous chat draft and sends no provider requests",
   );
   app.window.close();
 })().catch((e) => {

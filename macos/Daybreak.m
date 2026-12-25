@@ -19,6 +19,7 @@ static NSFileManager *files(void){return [NSFileManager defaultManager];}
 static NSString *key(NSString *purpose, NSInteger n){return [NSString stringWithFormat:@"%@-%ld",purpose,(long)n];}
 static NSData *encode(id x){return [NSJSONSerialization dataWithJSONObject:x options:0 error:NULL];}
 static id decode(NSData *data){return data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;}
+#include "Recovery.h"
 static NSString *env(NSString *k){return [NSProcessInfo processInfo].environment[k];}
 static void warning(NSString *title,NSString *note){
     NSAlert *alert=[NSAlert new];alert.messageText=title;alert.informativeText=note;
@@ -320,14 +321,42 @@ static BOOL allowedURL(NSString *s){
     if(![p isKindOfClass:[NSDictionary class]]){reply(nil,@"Invalid request.");return;}
     if([action isEqual:@"load"]){
         if(![files() fileExistsAtPath:store]){reply([NSDictionary dictionary],nil);return;}
-        id state=decode([NSData dataWithContentsOfFile:store]);
-        if(![state isKindOfClass:[NSDictionary class]]){reply(nil,@"Could not open the local project file. No changes were made.");return;}
+        NSData *data=[NSData dataWithContentsOfFile:store];
+        id state=decode(data);
+        if(!isWorkspace(state)){
+            reply(nil,@"The project file could not be read. Your files are untouched. Open Recovery to find a previous copy.");return;
+        }
+        if(!state[@"schema"] && !checkpoint(data,YES))
+            warning(@"Recovery unavailable",@"Could not make the pre-upgrade copy. Check disk space and file permissions.");
         reply(state,nil);return;
     }
-    if([action isEqual:@"store"]){
+    if([action isEqual:@"store"] || [action isEqual:@"checkpoint"]){
+        BOOL manual=[action isEqual:@"checkpoint"];
+        if(!isWorkspace(p)){reply(nil,@"Invalid workspace data.");return;}
         NSData *data=encode(p);
-        if(data && [data writeToFile:store atomically:YES])reply([NSDictionary dictionary],nil);
-        else reply(nil,@"Could not save to Application Support. Export your work before closing.");
+        if(!manual && !writePrivate(data,store)){
+            reply(nil,@"Could not save to Application Support. Export your work before closing.");return;
+        }
+        if(!checkpoint(data,manual)){
+            reply(nil,manual?@"Could not save the recovery point.":@"Workspace saved. Its recovery copy failed. Check storage and permissions.");return;
+        }
+        reply([NSDictionary dictionary],nil);return;
+    }
+    if([action isEqual:@"snapshots"]){
+        NSArray *items=listSnapshots(recoveryDirectory());
+        if(!items){reply(nil,@"Could not list recovery files on this Mac.");return;}
+        reply(@{@"items":items},nil);return;
+    }
+    if([action isEqual:@"readSnapshot"]){
+        NSDictionary *state=snapshotNamed(str(p[@"name"]));
+        if(!state){reply(nil,@"That recovery point is unreadable or unavailable.");return;}
+        reply(state,nil);return;
+    }
+    if([action isEqual:@"showRecovery"]){
+        NSString *dir=recoveryDirectory();
+        if(dir && [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:dir]])
+            reply([NSDictionary dictionary],nil);
+        else reply(nil,@"Could not open Recovery in Finder.");
         return;
     }
     if([action isEqual:@"status"]){reportConnections(reply);return;}
@@ -457,6 +486,7 @@ static BOOL allowedURL(NSString *s){
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     [mainWindow makeKeyAndOrderFront:nil];return YES;
 }
+- (void)recovery:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('recovery')" completionHandler:nil];}
 - (void)chat:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('chat')" completionHandler:nil];}
 - (void)projects:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('projects')" completionHandler:nil];}
 - (void)connections:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('connect')" completionHandler:nil];}
@@ -478,6 +508,7 @@ static BOOL allowedURL(NSString *s){
     [file addItemWithTitle:@"New Project" action:@selector(newProject:) keyEquivalent:@"n"].target=self;
     [file addItemWithTitle:@"Team Chat" action:@selector(chat:) keyEquivalent:@"t"].target=self;
     [file addItemWithTitle:@"Projects…" action:@selector(projects:) keyEquivalent:@"o"].target=self;
+    [file addItemWithTitle:@"Recovery…" action:@selector(recovery:) keyEquivalent:@""].target=self;
     [file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
     NSMenu *edit=[self submenu:@"Edit" in:bar];
     [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
@@ -500,6 +531,11 @@ static BOOL allowedURL(NSString *s){
     prefs=[NSUserDefaults standardUserDefaults];stamps=[NSMutableDictionary dictionary];
     NSString *dir=join(NSHomeDirectory(),@"Library/Application Support/Daybreak");
     [files() createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    struct stat info;
+    if(lstat(dir.fileSystemRepresentation,&info) || !S_ISDIR(info.st_mode) ||
+       info.st_uid!=getuid() || chmod(dir.fileSystemRepresentation,0700)){
+        warning(@"Cannot open the workspace",@"Check access to the Daybreak folder in Application Support.");[app terminate:nil];return;
+    }
     store=join(dir,@"Projects.json");
     document=readText([NSData dataWithContentsOfFile:join([NSBundle mainBundle].resourcePath,@"Office.html")]);
     if(!document.length){warning(@"Could not open Daybreak",@"Move the entire Daybreak app to Applications and try again.");[app terminate:nil];return;}
