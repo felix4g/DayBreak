@@ -42,6 +42,7 @@ typedef void (^Reply)(id,NSString *);
 + (id)whitespaceAndNewlineCharacterSet;
 @end
 @interface NSNumber : NSObject
++ (id)numberWithDouble:(double)v;
 + (id)numberWithInteger:(NSInteger)v;
 + (id)numberWithUnsignedInteger:(NSUInteger)v;
 + (id)numberWithInt:(int)v;

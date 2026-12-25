@@ -1615,3 +1615,16 @@ body:has(dialog[open]) {
     transform: none;
   }
 }
+
+#replyEvidence {
+  display: grid;
+  grid-template-columns: .9fr 1fr 1fr 1.35fr;
+  align-items: center;
+  gap: 0 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#replyEvidence > * { padding: 8px 0; border-bottom: 1px solid var(--line); }
+#replyEvidence b { color: var(--muted); font-size: 12px; }
+.limits .balance { color: var(--accent); }
+.meter .limits small { display: block; }

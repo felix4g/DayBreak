@@ -4,7 +4,7 @@ static NSDictionary *dictOf(id x){return [x isKindOfClass:[NSDictionary class]]?
 static NSNumber *numOf(id x){return [x isKindOfClass:[NSNumber class]]?x:nil;}
 static NSDictionary *limitWindow(NSString *name,double used,NSNumber *resets){
     NSMutableDictionary *w=[NSMutableDictionary dictionary];
-    w[@"name"]=name;w[@"used"]=[NSNumber numberWithInteger:(NSInteger)(fmax(0,used)+.5)];
+    w[@"name"]=name;w[@"used"]=[NSNumber numberWithDouble:fmin(100,fmax(0,used))];
     if(resets)w[@"resetsAt"]=resets;
     return w;
 }
@@ -104,10 +104,52 @@ static void refreshCodexLimits(void){
     }
     close(fds[1]);[files() removeItemAtPath:out error:NULL];
 }
+// Only parse labelled window percentages from "muse usage". Its output can
+// contain account details, so keep the raw text inside the native probe.
+static double museUsed(const char *line) {
+    if(!line||strstr(line,"context"))return -1;
+    const char *pct=strchr(line,'%');
+    if(!pct||strchr(pct+1,'%'))return -1;
+    const char *start=pct;
+    while(start>line&&strchr("0123456789.",start[-1]))start--;
+    if(start==pct||(start>line&&!strchr(" :\t",start[-1])))return -1;
+    char *tail=NULL;double amount=strtod(start,&tail);
+    if(tail!=pct||!isfinite(amount)||amount<0||amount>100)return -1;
+    const char *word=pct+1;
+    while(*word==' '||*word=='\t')word++;
+    if(!strncmp(word,"used",4)&&(!word[4]||strchr(" .,;\t(",word[4])))return amount;
+    if((!strncmp(word,"left",4)&&(!word[4]||strchr(" .,;\t(",word[4])))||
+       (!strncmp(word,"remaining",9)&&(!word[9]||strchr(" .,;\t(",word[9]))))return 100-amount;
+    return -1;
+}
+static void readMuseLimits(NSString *text){
+    NSMutableArray *windows=[NSMutableArray array];
+    NSArray *lines=[text.lowercaseString componentsSeparatedByString:@"\n"];
+    for(NSUInteger j=0;j<lines.count;j++){
+        const char *line=[lines[j] UTF8String];
+        double used=museUsed(line);
+        if(used<0)continue;
+        BOOL weekly=strstr(line,"weekly")||strstr(line,"7-day");
+        BOOL shortTerm=strstr(line,"5-hour")||strstr(line,"5 hour")||strstr(line,"5h ")||strstr(line,"5h:");
+        if(weekly==shortTerm)continue;
+        [windows addObject:limitWindow(weekly?@"Weekly":@"5-hour",used,nil)];
+    }
+    // Never keep a previous account's numbers after an unrecognised probe.
+    if(windows.count)saveLimits(2,windows,NO,nil);
+    else [prefs removeObjectForKey:key(@"limits",2)];
+}
+static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err);
 static NSDictionary *capacity(void){
     refreshCodexLimits();
     NSMutableDictionary *all=[NSMutableDictionary dictionary];
     for(NSInteger n=0;n<4;n+=3){NSDictionary *r=savedLimits(n);if(r)all[[NSString stringWithFormat:@"%ld",(long)n]]=r;}
+    if([mode(2) isEqual:@"cli"]){
+        NSString *err=nil;
+        if(callCLI(2,YES,@"",@"",&err)){
+            NSDictionary *r=savedLimits(2);
+            if(r)all[@"2"]=r;
+        }
+    }
     return all;
 }
 // The CLIs explain an exhausted plan only in their output.

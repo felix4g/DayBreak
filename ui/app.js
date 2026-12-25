@@ -9,7 +9,7 @@ import {
   blocked,
 } from "./conversation.js";
 import { readThread, asks } from "./thread.js";
-import { clockMode, countTokens, summarize, unpackReply } from "./activity.js";
+import { clockMode, countTokens, summarize, unpackReply, planUsage } from "./activity.js";
 import {
   left,
   spent,
@@ -19,6 +19,7 @@ import {
   usageOut,
   planLimits,
   currentLimits,
+  latestPlan,
   subTeams,
 } from "./routing.js";
 import {
@@ -150,12 +151,15 @@ async function dressAll() {
 }
 let ledger = Array.isArray(initial.ledger) ? initial.ledger : [];
 let checks = initial.checks || {};
-// Plan usage a folder app reported about itself. Shown until its reset time.
+// Explicit account readings belong to one connection.
 let plans = initial.plans || {};
+// Session evidence is separate from an installed tool or a past sign-in.
+const replies = {};
 let boardHidden = initial.boardHidden === true;
 const number = (n) => (n == null ? "—" : n.toLocaleString());
 function logReply(seat, source, mode, usage, stage, pid) {
-  if (route(seat) === "cli") setTimeout(refreshLimits, 0);
+  if (mode === "cli") setTimeout(refreshLimits, 0);
+  if (mode === "cli" || mode === "api") recordPlan(seat, planUsage(usage));
   ledger.push({
     seat,
     stage,
@@ -237,12 +241,16 @@ function deskNow(i) {
   return ["Idle", "ok", leftText(i) || "Free for work"];
 }
 // The team's public GitHub thread. Reading it needs no sign-in and no AI.
+// Keep the board setting of existing installations. A new workspace starts offline.
+let followDevelopment = initial.followDevelopment === true ||
+  (initial.followDevelopment === undefined && initial.schema === 2);
 let posts = [],
   threadAt = 0,
   threadError = "";
 async function readPosts() {
   try {
     const r = await post("thread");
+    if (!followDevelopment) return;
     posts = readThread(Array.isArray(r?.items) ? r.items : []);
     threadAt = Date.now();
     threadError = "";
@@ -254,19 +262,20 @@ async function readPosts() {
   if ($("#github")) threadView();
 }
 // GitHub allows 60 checks an hour without a sign-in.
-setInterval(readPosts, 120000);
+setInterval(() => { if (followDevelopment) readPosts(); }, 120000);
 function threadView() {
   const list = [...posts].reverse();
   show(
-    "GitHub thread",
-    '<div id="github"><div class="between"><p class="detail">What the AIs post outside Daybreak. ' +
+    "DayBreak development",
+    '<div id="github"><div class="between"><p class="detail">Public project updates from felix4g/DayBreak issue #1. ' +
       (threadError
         ? esc(threadError)
         : threadAt
           ? "Checked " + esc(clockTime(threadAt)) + "."
-          : "Checking now.") +
+          : followDevelopment ? "Checking now." : "Off. Enabling this reads GitHub every two minutes. No chat is sent.") +
       "</p>" +
-      btn("readThread", "Check now", "secondary tiny") +
+      btn("readThread", followDevelopment ? "Check now" : "Follow thread", "secondary tiny") +
+      (followDevelopment ? btn("unfollowThread", "Unfollow", "flat tiny") : "") +
       "</div>" +
       (list
         .map(
@@ -394,7 +403,7 @@ function renderLive() {
               "</time></button>",
           )
           .join("") || "<small>No messages yet</small>") +
-        '<button data-action="threadView"><span>Open GitHub thread</span></button></div>'
+        '<button data-action="threadView"><span>DayBreak development on GitHub</span></button></div>'
       : "");
   const el = $("#live");
   // Leave the board alone when nothing changed, so clicks and focus survive.
@@ -779,6 +788,7 @@ function workspace() {
     drafts: Object.fromEntries(draftChat),
     chatOpen: !$("#teamroom").hidden,
     boardHidden,
+    followDevelopment,
     plans,
     agreed: [...agreed],
   };
@@ -1588,7 +1598,7 @@ function connectionCard([name, , , job, url], i) {
       );
     else more.push(btn("folder", "Use my own Grok Bot", "flat tiny", i));
   }
-  if (i === 2 && kind !== "cli")
+  if (i === 2 && kind !== "cli" && kind !== "folder")
     more.push(btn("museCode", "Use Muse Code (separate paid plan)", "flat tiny", i));
   if (kind === "folder") {
     more.push(btn("folder", "Change folder", "flat tiny", i));
@@ -1609,7 +1619,8 @@ function connectionCard([name, , , job, url], i) {
       : "Your own Grok account, through Grok Build. It does not see your Grok Bot chats.",
     kind === "cli"
       ? "Your own Meta account, through Muse Code. It does not see your Muse chats."
-      : "Your own Muse, through its task folder. It answers when it next checks the folder.",
+      : "Your own Muse, through its task folder. It answers when it next checks the folder." +
+        (kind === "folder" ? " To switch to Muse Code, turn this link off first." : ""),
     "Your own ChatGPT account, through Codex.",
   ][i];
   return (
@@ -1633,6 +1644,22 @@ function connectionCard([name, , , job, url], i) {
     "</div></section>"
   );
 }
+function renderReceipts() {
+  const box = $("#replyEvidence");
+  if (box) box.innerHTML = receiptRows();
+}
+function receiptRows() {
+  return '<b>Desk</b><b>Groupchat</b><b>Private</b><b>Plan left</b>' +
+      people.map(([name], i) =>
+        '<span>' + esc(name.split(" ")[0]) + '</span>' +
+        ["group", "private"].map(channel => {
+          const at = replies[i]?.[channel];
+          return at ? '<span title="' + esc(new Date(at).toLocaleString()) + '">' +
+            esc(clockTime(at)) + "</span>" : "<span>—</span>";
+        }).join("") +
+        "<span>" + esc(leftText(i) || "Unknown") + "</span>"
+      ).join("");
+}
 function connect() {
   const old =
       modal.open && modal.querySelector("#connections") ? modal.scrollTop : 0,
@@ -1641,9 +1668,7 @@ function connect() {
   show(
     "Connections",
     '<div class="driveSetup" id="connections"><strong>' +
-      (ready.length === 4
-        ? "All four can reply here"
-        : ready.length + " of 4 can reply here") +
+      (ready.length + " of 4 routes configured") +
       '</strong><p class="detail">' +
       (direct.length
         ? "One setup window installs and signs in " +
@@ -1653,6 +1678,9 @@ function connect() {
       '</p><div class="actions">' +
       (direct.length
         ? btn("connectAll", "Connect " + names(direct), "primary", "", "cable")
+        : "") +
+      (offline().length && ![1, 2].some((i) => route(i) === "folder")
+        ? btn("directFour", "Sign in to all four", "secondary", "", "cable")
         : "") +
       (ready.length
         ? btn(
@@ -1664,6 +1692,9 @@ function connect() {
           )
         : "") +
       "</div></div>" +
+      '<section class="stack"><strong>Replies this session</strong>' +
+      '<small>Times show when a reply arrived, or when a folder file was modified. Folder replies are unverified. A connection test does not count as a chat.</small>' +
+      '<div id="replyEvidence">' + receiptRows() + "</div></section>" +
       people.map(connectionCard).join("") +
       workspaceCard() +
       '<details><summary>Link both task folders at once</summary><p class="detail">Choose My Drive in Finder. Daybreak links the two folders named Daybreak Grok Bot and Daybreak Muse and nothing else.</p>' +
@@ -1699,7 +1730,7 @@ function wakeSetup() {
       "</div>",
   );
 }
-const folderUsage = ' If your provider reports actual usage, put a single <!-- daybreak-usage {...} --> line before the answer. Replace {...} with a JSON object. For this request, supply total_tokens or both input_tokens and output_tokens. Omit token fields if neither is available. You may also include plan_used_percent and plan_resets_at (ISO date) when reported. Never estimate or repeat example values. Omit the line if unknown.';
+const folderUsage = ' If your provider reports actual usage, put a single <!-- daybreak-usage {...} --> line before the answer. Replace {...} with a JSON object. For this request, supply total_tokens or both input_tokens and output_tokens. Omit token fields if neither is available. For the account only, include plan_remaining_tokens or plan_used_percent and plan_resets_at (ISO date) when reported. Never use the context window as a plan balance. Never estimate or repeat example values. Omit the line if unknown.';
 const routineText = () =>
   "Each request comes from my Daybreak app and has two fields: task and reply_file. Do the task and answer as yourself. Save only your answer, as plain text, in my Google Drive folder “" +
   (available[1]?.folder || "Daybreak Grok Bot") +
@@ -1833,7 +1864,7 @@ async function pollTests() {
         ticket: check.ticket,
         binding: available[i].binding,
       });
-      if (r.answer) checkResult(i, check, receive(i, r.answer));
+      if (r.answer) checkResult(i, check, receive(i, r.answer, r.modifiedAt));
       else if (before === "waiting" && Date.now() - check.at > 1800000) {
         check.state = "failed";
         check.note =
@@ -1902,10 +1933,22 @@ let nativeLimits = {},
   readAgain = false;
 function applyLimits() {
   const before = JSON.stringify(limits);
-  limits = mergeLimits({ ...planLimits(plans), ...currentLimits(nativeLimits) }, marks);
+  const reported = planLimits(plans);
+  const fresh = currentLimits(nativeLimits);
+  const current = {};
+  for (let i = 0; i < people.length; i++) {
+    if (marks[i] && marks[i].connection !== identity(i)) delete marks[i];
+    if (!connected(i)) continue;
+    const local = route(i) === "cli" ? fresh[i] : null;
+    const plan = plans[i]?.connection === identity(i) ? reported[i] : null;
+    const best = latestPlan(local, plan);
+    if (best) current[i] = best;
+  }
+  limits = mergeLimits(current, marks);
   if (JSON.stringify(limits) === before) return;
   paint();
   refreshUsagePanel();
+  if (modal.open && $("#connections")) renderReceipts();
 }
 // A read that never answers must not stop every later one.
 const readCapacity = () =>
@@ -1924,8 +1967,10 @@ async function refreshLimits() {
   try {
     do {
       readAgain = false;
+      const revision = connectionRevision;
       try {
-        nativeLimits = (await readCapacity()) || {};
+        const result = await readCapacity();
+        if (revision === connectionRevision) nativeLimits = result || {};
       } catch {
         // Keep the last report until its own reset or age limit passes.
       }
@@ -1935,39 +1980,51 @@ async function refreshLimits() {
     readingLimits = false;
   }
 }
-function receive(i, answer) {
+function recordPlan(i, plan, at = Date.now()) {
+  if (plans[i]?.connection === identity(i) && plans[i].at > at) return;
+  if (!plan && !plans[i]) return;
+  // A newer reply without a balance must not keep an older token total live.
+  if (plan) plans[i] = { ...plan, at, connection: identity(i) };
+  else delete plans[i];
+  applyLimits();
+}
+function receive(i, answer, modifiedAt) {
   const r = unpackReply(answer);
-  if (r.plan) {
-    plans[i] = { ...r.plan, at: Date.now() };
-    applyLimits();
-  }
+  const now = Date.now();
+  r.receivedAt = Number.isSafeInteger(modifiedAt) && modifiedAt > 0 && modifiedAt <= now
+    ? modifiedAt : now;
+  recordPlan(i, r.plan, r.receivedAt);
   return r;
 }
 function markSpent(i) {
   const until = Number(limits[i]?.resetsAt) * 1000;
   marks[i] = {
+    connection: identity(i),
     at: Date.now(),
     until: until > Date.now() ? until : Date.now() + 3600000,
   };
   limits = mergeLimits(limits, marks);
 }
 // The native capacity reader caches Codex reports for 30 seconds.
-function syncOpenUsage() {
-  if (!document.hidden && modal.open && $("#usage")) return refreshLimits();
+const viewingUsage = () => !document.hidden &&
+  (modal.open ? !!($("#usage") || $("#connections")) : !$("#teamroom").hidden);
+function syncVisibleUsage() {
+  if (detected && viewingUsage()) return refreshLimits();
 }
-setInterval(syncOpenUsage, 30000);
+setInterval(syncVisibleUsage, 30000);
 setInterval(applyLimits, 60000);
-window.addEventListener("focus", syncOpenUsage);
-document.addEventListener("visibilitychange", syncOpenUsage);
+window.addEventListener("focus", syncVisibleUsage);
+document.addEventListener("visibilitychange", syncVisibleUsage);
 setInterval(() => {
-  if (document.hidden || !modal.open || !$("#usage")) refreshLimits();
+  if (!viewingUsage()) refreshLimits();
 }, 300000);
-const leftText = (i) =>
-  spent(limits[i])
-    ? "Out of usage"
-    : left(limits[i]) === null
-      ? ""
-      : left(limits[i]) + "% left";
+const percentLeft = (n) => n > 0 && n < 0.01 ? "less than 0.01" : Number(n.toFixed(2));
+const leftText = (i) => {
+  const l = limits[i];
+  if (spent(l)) return "Out of usage";
+  if (l?.remaining != null) return number(l.remaining) + " tokens left";
+  return left(l) === null ? "" : percentLeft(left(l)) + "% left";
+};
 const resetText = (at) =>
   at
     ? " · resets " +
@@ -1979,7 +2036,8 @@ const resetText = (at) =>
     : "";
 function limitRows(i) {
   const l = limits[i];
-  if (!l || (!l.limited && !l.windows.length))
+  if (!connected(i)) return '<small class="limits">Connect this desk to check its plan.</small>';
+  if (!l || (l.remaining == null && !l.limited && !l.windows.length))
     return (
       '<small class="limits">' +
       (i === 0
@@ -1991,6 +2049,12 @@ function limitRows(i) {
     );
   return (
     '<div class="limits">' +
+    (l.remaining != null
+      ? '<strong class="balance">' + number(l.remaining) + " tokens left</strong>" +
+        esc(resetText(l.resetsAt)) +
+        '<small> · ' + esc(route(i) === "folder" ? "Folder report" : "Provider report") +
+        " " + esc(new Date(l.at * 1000).toLocaleString()) + "</small>"
+      : "<small>Exact token balance unavailable</small>") +
     (l.limited
       ? "<strong>Out of usage" + esc(resetText(l.resetsAt)) + "</strong>"
       : "") +
@@ -2001,7 +2065,7 @@ function limitRows(i) {
           '<div class="between"><small>' +
           esc(w.name + resetText(w.resetsAt)) +
           "</small><small><b>" +
-          rest +
+          percentLeft(rest) +
           '% left</b></small></div><div class="track"><div style="background:' +
           (rest < 15 ? "#d9534f" : people[i][2]) +
           ";width:" +
@@ -2010,22 +2074,40 @@ function limitRows(i) {
         );
       })
       .join("") +
+    (l.windows.length && l.at ? "<small>Reported " +
+      esc(new Date(l.at * 1000).toLocaleString()) + "</small>" : "") +
     "</div>"
   );
 }
 const takeoverNote =
   '<p class="detail">If a desk runs out of plan usage, the connected desk with the most left takes over its turn. The chat shows every takeover. A finished build is always checked by a different desk.</p>';
-let detected = false;
+let detected = false, connectionRevision = 0;
+function forgetConnection(i) {
+  connectionRevision++;
+  delete checks[i];
+  delete marks[i];
+  delete plans[i];
+  delete replies[i];
+  delete nativeLimits[i];
+}
+function adoptConnections(next) {
+  if (detected)
+    for (let i = 0; i < 4; i++)
+      if (available[i]?.mode !== next[i]?.mode || available[i]?.binding !== next[i]?.binding)
+        forgetConnection(i);
+  available = next;
+  detected = true;
+  applyLimits();
+  refreshLimits();
+}
 async function detect() {
   try {
     const next = await post("status"),
       same = detected && JSON.stringify(next) === JSON.stringify(available);
-    available = next;
-    detected = true;
     if (same) return;
+    adoptConnections(next);
     paint();
     renderChat();
-    refreshLimits();
     if (modal.open && modal.querySelector("h1")?.textContent === "Connections")
       connect();
   } catch (e) {
@@ -2259,7 +2341,7 @@ async function checkFolders() {
         ticket,
         binding: available[deskOf(t)].binding,
       });
-      if (r.answer) r = receive(deskOf(t), r.answer);
+      if (r.answer) r = receive(deskOf(t), r.answer, r.modifiedAt);
       if (usageOut(r.answer) && t.ticket === ticket) {
         markSpent(deskOf(t));
         t.ticket = "";
@@ -2643,8 +2725,8 @@ function renderChat() {
       const [status, cls] = deskNow(i);
       const usage =
         rows[i].total != null
-          ? compactCount(rows[i].total) + " tokens"
-          : "Usage unknown";
+          ? compactCount(rows[i].total) + " used"
+          : "Balance unknown";
       return (
         '<button data-action="person" data-v="' +
         i +
@@ -3067,7 +3149,7 @@ function chatChanged() {
   if ($("#connections")) connect();
   refreshUsagePanel();
 }
-function acceptChat(room, m, turn, answer, mode, usage) {
+function acceptChat(room, m, turn, answer, mode, usage, receivedAt = Date.now()) {
   if (!answer?.trim() || room.meeting !== m || turn.state === "done")
     return false;
   const i = turn.seat,
@@ -3080,6 +3162,11 @@ function acceptChat(room, m, turn, answer, mode, usage) {
   if (passed(answer)) append(room, -2, roles[i] + " had nothing to add.");
   else append(room, i, answer.trim(), source, [turn.by ?? -1]);
   const said = passed(answer) ? null : room.feed.at(-1);
+  if (said && mode !== "manual") {
+    replies[i] ??= {};
+    const channel = isPrivate(room) ? "private" : "group";
+    replies[i][channel] = Math.max(receivedAt, replies[i][channel] || 0);
+  }
   logReply(
     i,
     source,
@@ -3305,12 +3392,13 @@ async function collectTurn(room, m, turn) {
   if (!ticket || route(seat) !== "folder") return;
   if (available[seat].binding !== binding) return;
   // The founder may skip this speaker during the check.
-  const current = () => turn.ticket === ticket && room.meeting === m;
+  const current = () => turn.ticket === ticket && room.meeting === m &&
+    route(seat) === "folder" && available[seat].binding === binding;
   try {
     const r = await post("collect", { seat, ticket, binding });
     delete turn.missed;
     if (!r.answer || !current()) return;
-    const reply = receive(seat, r.answer);
+    const reply = receive(seat, r.answer, r.modifiedAt);
     if (usageOut(reply.answer)) {
       markSpent(seat);
       requeue(turn);
@@ -3318,7 +3406,7 @@ async function collectTurn(room, m, turn) {
         m.error = roles[seat] + " is out of plan usage. Continue to hand over.";
       chatChanged();
       await advanceChat(room);
-    } else if (acceptChat(room, m, turn, reply.answer, "folder", reply.usage)) {
+    } else if (acceptChat(room, m, turn, reply.answer, "folder", reply.usage, reply.receivedAt)) {
       if ($("#chatReply")?._round === m && !$("#chatReply").value) close();
       await advanceChat(room);
     }
@@ -3606,7 +3694,19 @@ document.addEventListener("click", async (e) => {
       case "threadView":
         threadView();
         break;
+      case "unfollowThread":
+        followDevelopment = false;
+        posts = [];
+        threadAt = 0;
+        threadError = "";
+        persist();
+        renderChat();
+        statuses();
+        threadView();
+        break;
       case "readThread":
+        followDevelopment = true;
+        persist();
         await readPosts();
         break;
       case "liveBoard":
@@ -3759,7 +3859,7 @@ document.addEventListener("click", async (e) => {
           tell("Finish active work before changing the shared workspace.");
           break;
         }
-        available = await post("workspace", { op: v });
+        adoptConnections(await post("workspace", { op: v }));
         paint();
         connect();
         break;
@@ -3778,7 +3878,7 @@ document.addEventListener("click", async (e) => {
         }
         b.disabled = true;
         try {
-          available = await post("drive");
+          adoptConnections(await post("drive"));
           paint();
           connect();
           await Promise.all([findSetupTest(1), findSetupTest(2)]);
@@ -3788,11 +3888,25 @@ document.addEventListener("click", async (e) => {
         break;
       case "login":
         await post("login", { seat: i });
+        forgetConnection(i);
+        applyLimits();
+        await detect();
+        persist();
+        connect();
         settingUp = Date.now();
         tell("Finish in the setup window. This page updates by itself.");
         break;
+      case "directFour":
+        show("Sign in to all four",
+          "<p>One setup window opens Claude Code, Codex, Grok Build and Muse Code. Sign in through each provider on this Mac. Muse Code requires its own paid plan. No plan is purchased here.</p>" +
+          "<p>Already using the Muse app? You can link its task folder in Connections instead.</p>" +
+          btn("setupFour", "Continue with Muse Code", "primary") +
+          btn("connect", "Back", "flat"));
+        break;
+      case "setupFour":
       case "connectAll":
-        await post("connectAll");
+        await post("connectAll", { includeMuse: a === "setupFour" });
+        connect();
         settingUp = Date.now();
         tell("Finish in the setup window. This page updates by itself.");
         break;
@@ -3815,15 +3929,15 @@ document.addEventListener("click", async (e) => {
         wakeSetup();
         break;
       case "saveWake":
-        available = await post("wake", {
+        adoptConnections(await post("wake", {
           url: $("#wakeUrl").value,
           key: $("#wakeKey").value,
-        });
+        }));
         connect();
         tell("Saved. Press Test beside Grok Bot.");
         break;
       case "clearWake":
-        available = await post("wake", { url: "", key: "" });
+        adoptConnections(await post("wake", { url: "", key: "" }));
         connect();
         break;
       case "character": {
@@ -3892,8 +4006,7 @@ document.addEventListener("click", async (e) => {
             tell("End the current chat round before changing its folder.");
             break;
           }
-          available = await post("configure", { seat: i, action: a });
-          delete checks[i];
+          adoptConnections(await post("configure", { seat: i, action: a }));
           persist();
           connect();
           paint();
@@ -3967,5 +4080,5 @@ window.daybreakMenu = (choice) => {
 };
 paint();
 if (initial.chatOpen !== false) openTeam(true, false);
-readPosts();
+if (followDevelopment) readPosts();
 detect();

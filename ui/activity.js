@@ -54,19 +54,27 @@ export function clockMode(date) {
   const h = date.getHours();
   return h >= 7 && h < 17 ? "day" : h < 6 || h >= 19 ? "night" : "dusk";
 }
-// Plan usage a folder app read from its own account page, as a percentage.
-function planUsage({ plan_used_percent: used, plan_resets_at: reset } = {}) {
-  if (!Number.isFinite(used) || used < 0 || used > 100) return null;
-  const at = Date.parse(reset);
+// Only explicit account values qualify. A context window or request token
+// count says nothing about remaining subscription capacity.
+export function planUsage(raw) {
+  const report = Array.isArray(raw) ? raw.at(-1) : raw;
+  if (!report || typeof report !== "object") return null;
+  const { plan_used_percent: used, plan_remaining_tokens: remaining,
+    plan_resets_at: reset } = report;
+  const percent = Number.isFinite(used) && used >= 0 && used <= 100;
+  if (!percent && !valid(remaining)) return null;
+  const at = typeof reset === "string" ? Date.parse(reset) : NaN;
+  if (reset != null && !Number.isFinite(at)) return null;
   return {
-    used,
+    ...(percent && { used }),
+    ...(valid(remaining) && { remaining }),
     ...(Number.isFinite(at) && { resetsAt: Math.floor(at / 1000) }),
   };
 }
 export function unpackReply(answer) {
   // A sync client may attach real usage from a provider response. Never
   // ask a model to guess or estimate these values from character lengths.
-  const split = answer.match(/^<!-- daybreak-usage (.{1,512}) -->\r?\n/);
+  const split = answer.match(/^<!-- daybreak-usage (.{1,512}) -->[ \t]*\r?\n/);
   if (!split) return { answer, usage: null };
   // A reserved header is never part of a challenge response or routing
   // command. Partial reports must not prevent an exact reply from matching.

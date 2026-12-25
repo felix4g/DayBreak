@@ -63,6 +63,7 @@ export function prepareRestore(snapshot, current) {
     current: ids.has(next.current) ? next.current : "",
     ledger: current.ledger,
     checks: current.checks,
+    ...(typeof current.followDevelopment === "boolean" && { followDevelopment: current.followDevelopment }),
     ...(current.plans && { plans: current.plans }),
     threads,
     drafts,

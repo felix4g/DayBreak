@@ -170,6 +170,7 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
             *err=why;return nil;
         }
         if(cli.terminationStatus!=0){*err=failure(n,@"not signed in");return nil;}
+        if(probe&&n==2)readMuseLimits(readText([NSData dataWithContentsOfFile:dest]));
         answer=probe?@"OK":readText([NSData dataWithContentsOfFile:dest]);
     } @finally {
         if(!probe)@synchronized(stamps){working[n]=nil;}
@@ -183,11 +184,13 @@ static NSDictionary *measures(id raw) {
     NSMutableDictionary *out=[NSMutableDictionary dictionary];
     if(![raw isKindOfClass:[NSDictionary class]])return out;
     NSArray *fields=@[@"input_tokens",@"output_tokens",@"total_tokens",@"cached_input_tokens",
-        @"cache_creation_input_tokens",@"cache_read_input_tokens",@"prompt_tokens",@"completion_tokens"];
+        @"cache_creation_input_tokens",@"cache_read_input_tokens",@"prompt_tokens",@"completion_tokens",@"plan_remaining_tokens",@"plan_used_percent"];
     for(NSUInteger i=0;i<fields.count;i++){
         id value=raw[fields[i]];
         if([value isKindOfClass:[NSNumber class]])out[fields[i]]=value;
     }
+    if(str(raw[@"plan_resets_at"]).length && str(raw[@"plan_resets_at"]).length<=40)
+        out[@"plan_resets_at"]=raw[@"plan_resets_at"];
     return out;
 }
 static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error){
@@ -337,7 +340,7 @@ static NSDictionary *connection(NSInteger n){
     }
     if([kind isEqualToString:@"cli"]){
         NSString *error=nil;
-        if(callCLI(n,YES,@"",@"",&error))return @{@"mode":kind,@"label":toolName(n),
+        if(callCLI(n,YES,@"",@"",&error))return @{@"mode":kind,@"label":toolName(n),@"binding":[prefs stringForKey:key(@"login-id",n)]?:toolName(n),
            @"info":@"Signed in on this Mac. Replies come from your own account and use its plan limits."};
         return @{@"mode":@"manual",@"label":@"Signed out",@"installed":@YES,@"info":[NSString stringWithFormat:@"%@ is installed but signed out.",toolName(n)]};
     }
@@ -391,7 +394,7 @@ static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
     NSString *result=length==(ssize_t)size?readText([NSData dataWithBytes:buf length:size]):nil;
     free(buf);
     if(!result||result.length>64000){*error=@"Use UTF-8 text up to 64,000 characters.";return nil;}
-    return result.length?@{@"answer":result}:[NSDictionary dictionary];
+    return result.length?@{@"answer":result,@"modifiedAt":@((long)statbuf.st_mtimespec.tv_sec*1000+statbuf.st_mtimespec.tv_nsec/1000000)}:[NSDictionary dictionary];
 }
 static void resultFor(NSInteger seat,NSDictionary *value,NSString *error,Reply reply){
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -571,9 +574,17 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
     if([action isEqual:@"status"]){reportConnections(reply);return;}
     if([action isEqual:@"connectAll"]){
         if(jobs){reply(nil,@"Wait for active work to finish.");return;}
-        for(NSInteger i=0;i<4;i++)[prefs setBool:NO forKey:key(@"manual",i)];
-        if(openHelper(@"Connect Everyone"))reply([NSDictionary dictionary],nil);
-        else reply(nil,@"Could not open the setup window.");
+        BOOL four=[p[@"includeMuse"] isEqual:@YES];
+        if(four&&(folderFor(1).length||folderFor(2).length)){
+            reply(nil,@"Your linked folders were kept. Use the individual sign-in buttons.");return;
+        }
+        if(!openHelper(four?@"Connect Four":@"Connect Everyone")){
+            reply(nil,@"Could not open the setup window.");return;
+        }
+        for(NSInteger i=0;i<4;i++)if((i!=2||four)&&!folderFor(i).length)
+            [prefs setBool:NO forKey:key(@"manual",i)];
+        if(four)[prefs setBool:YES forKey:key(@"direct",2)];
+        reply([NSDictionary dictionary],nil);
         return;
     }
     if([action isEqual:@"wake"]){
@@ -666,10 +677,15 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
     }
     if([action isEqual:@"login"]){
         if(active[n]){reply(nil,@"Wait for this desk to finish.");return;}
+        if(folderFor(n).length){reply(nil,@"Turn off the linked folder before switching tools.");return;}
+        if(!openHelper([@"Connect " stringByAppendingString:toolName(n)])){
+            reply(nil,@"Could not open the setup window.");return;
+        }
+        [prefs removeObjectForKey:key(@"limits",n)];
+        [prefs setObject:[NSUUID UUID].UUIDString forKey:key(@"login-id",n)];
         [prefs setBool:NO forKey:key(@"manual",n)];
         if(n==2)[prefs setBool:YES forKey:key(@"direct",n)];
-        if(openHelper([@"Connect " stringByAppendingString:toolName(n)]))reply([NSDictionary dictionary],nil);
-        else reply(nil,@"Could not open the setup window.");
+        reply([NSDictionary dictionary],nil);
         return;
     }
     if([action isEqual:@"configure"]){
@@ -689,6 +705,7 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
             [prefs setObject:[NSUUID UUID].UUIDString forKey:key(@"binding",n)];
             [prefs setBool:NO forKey:key(@"manual",n)];
         } else if([option isEqual:@"disable"]||[option isEqual:@"enable"]){
+            [prefs removeObjectForKey:key(@"limits",n)];
             [prefs removeObjectForKey:key(@"folder",n)];
             [prefs setBool:NO forKey:key(@"direct",n)];
             [prefs setBool:[option isEqual:@"disable"] forKey:key(@"manual",n)];
