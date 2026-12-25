@@ -63,6 +63,26 @@ static NSString *mode(NSInteger n){
     if([env(@"DAYBREAK_MODEL_APIS") isEqualToString:@"1"] && apiKey(n).length)return @"api";
     return @"manual";
 }
+// The local tools use their own sign-ins. Keys never reach them.
+static NSDictionary *cliEnvironment(void){
+    NSMutableDictionary *e=[[NSProcessInfo processInfo].environment mutableCopy];
+    NSArray *keys=@[@"OPENAI_API_KEY",@"ANTHROPIC_API_KEY",@"XAI_API_KEY",@"MODEL_API_KEY",@"CLAUDECODE",@"ANTHROPIC_API_KEY_FD",@"ANTHROPIC_AUTH_TOKEN",@"OPENAI_BASE_URL",@"ANTHROPIC_BASE_URL",@"CLAUDE_CODE_USE_BEDROCK",@"CLAUDE_CODE_USE_VERTEX",@"CLAUDE_CODE_USE_FOUNDRY",@"CODEX_API_KEY"];
+    for(NSUInteger i=0;i<keys.count;i++) [e removeObjectForKey:keys[i]];
+    e[@"PATH"]=[binPaths() componentsJoinedByString:@":"];
+    e[@"CLAUDE_CODE_SKIP_PROMPT_HISTORY"]=@"1";e[@"NO_COLOR"]=@"1";
+    return e;
+}
+// Return only when the tool has exited, so the next desk never shares the
+// workspace with one that is still writing.
+static void stopTask(NSTask *cli){
+    if(cli.isRunning)[cli terminate];
+    for(int i=0;i<50&&cli.isRunning;i++)usleep(100000);
+    if(cli.isRunning)kill(cli.processIdentifier,SIGKILL);
+    [cli waitUntilExit];
+}
+static NSTask *working[4];
+#include "Capacity.h"
+static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error);
 // access is empty for an isolated text turn, or read / edit in the workspace.
 static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err){
     NSString *shared=nil;BOOL edit=[access isEqualToString:@"edit"];
@@ -88,25 +108,27 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
         if(probe)cli.arguments=n==0?@[@"auth",@"status"]:@[@"login",@"status"];
         else if(shared)cli.arguments=workspaceArguments(n,edit);
         else cli.arguments=n==0?
-           @[@"-p",@"--output-format",@"json",@"--tools",@"",@"--strict-mcp-config",@"--no-session-persistence"]:
+           @[@"-p",@"--output-format",@"stream-json",@"--verbose",@"--tools",@"",@"--strict-mcp-config",@"--no-session-persistence"]:
            @[@"exec",@"--json",@"--ephemeral",@"--skip-git-repo-check",@"--sandbox",@"read-only",@"--ignore-user-config",@"-"];
-        NSMutableDictionary *e=[[NSProcessInfo processInfo].environment mutableCopy];
-        NSArray *keys=@[@"OPENAI_API_KEY",@"ANTHROPIC_API_KEY",@"XAI_API_KEY",@"MODEL_API_KEY",@"CLAUDECODE",@"ANTHROPIC_API_KEY_FD",@"ANTHROPIC_AUTH_TOKEN",@"OPENAI_BASE_URL",@"ANTHROPIC_BASE_URL",@"CLAUDE_CODE_USE_BEDROCK",@"CLAUDE_CODE_USE_VERTEX",@"CLAUDE_CODE_USE_FOUNDRY",@"CODEX_API_KEY"];
-        for(NSUInteger i=0;i<keys.count;i++) [e removeObjectForKey:keys[i]];
-        e[@"PATH"]=[binPaths() componentsJoinedByString:@":"];
-        e[@"CLAUDE_CODE_SKIP_PROMPT_HISTORY"]=@"1";e[@"NO_COLOR"]=@"1";
-        cli.environment=e;cli.standardInput=input;cli.standardOutput=output;cli.standardError=[NSFileHandle fileHandleWithNullDevice];
+        cli.environment=cliEnvironment();cli.standardInput=input;cli.standardOutput=output;cli.standardError=[NSFileHandle fileHandleWithNullDevice];
         BOOL launched=[cli launchAndReturnError:NULL];[input closeFile];[output closeFile];
         if(!launched){*err=@"Could not launch the tool. Check the installation and sign in.";return nil;}
+        if(!probe)@synchronized(stamps){working[n]=cli;}
         int remaining=probe?120:shared?18000:3000;
         while(cli.isRunning && remaining-->0) usleep(100000);
         if(cli.isRunning){
-            [cli terminate];*err=@"The tool took too long to reply. Check its sign-in or use an app handoff.";return nil;
+            stopTask(cli);*err=@"The tool took too long to reply. Check its sign-in or use an app handoff.";return nil;
         }
         [cli waitUntilExit];
+        if(cli.terminationStatus!=0&&!probe){
+            // A failed turn can still carry its reason and the plan windows.
+            NSString *why=nil;cliReply(n,readText([NSData dataWithContentsOfFile:dest])?:@"",&why);
+            if([why hasPrefix:@"Limit reached"]){*err=why;return nil;}
+        }
         if(cli.terminationStatus!=0){*err=[NSString stringWithFormat:@"%@ exited with code %d. Check the tool version, sign-in and quota, or paste an app reply.",cliName(n),cli.terminationStatus];return nil;}
         answer=probe?@"OK":readText([NSData dataWithContentsOfFile:dest]);
     } @finally {
+        if(!probe)@synchronized(stamps){working[n]=nil;}
         [files() removeItemAtPath:tmp error:NULL];
     }
     return answer;
@@ -127,18 +149,26 @@ static NSDictionary *measures(id raw) {
 static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error){
     NSString *answer=nil;NSMutableArray *usage=[NSMutableArray array];
     if(n==0){
-        NSDictionary *event=decode(bytes(text));
-        if([event isKindOfClass:[NSDictionary class]] && [event[@"type"] isEqual:@"result"] && ![event[@"is_error"] boolValue]){
+        NSArray *lines=[text componentsSeparatedByString:@"\n"];
+        BOOL refused=NO;
+        for(NSUInteger j=0;j<lines.count;j++){
+            NSDictionary *event=dictOf(decode(bytes(lines[j])));
+            if([event[@"type"] isEqual:@"rate_limit_event"])readClaudeLimits(dictOf(event[@"rate_limit_info"]));
+            if(![event[@"type"] isEqual:@"result"])continue;
+            if([event[@"is_error"] boolValue]){refused=limitText(str(event[@"result"]));continue;}
             answer=str(event[@"result"]);
             [usage addObject:measures(event[@"usage"])];
         }
+        if(!answer.length&&refused){*error=limitError(n);return nil;}
     }else if(n==3){
         NSArray *lines=[text componentsSeparatedByString:@"\n"];
         BOOL complete=NO;
         for(NSUInteger j=0;j<lines.count;j++){
             NSDictionary *event=decode(bytes(lines[j]));
             if(![event isKindOfClass:[NSDictionary class]])continue;
-            if([event[@"type"] isEqual:@"turn.failed"]){*error=@"Codex could not complete the turn.";return nil;}
+            if([event[@"type"] isEqual:@"turn.failed"]){
+                NSString *why=str(dictOf(event[@"error"])[@"message"]);
+                *error=limitText(why)?limitError(n):@"Codex could not complete the turn.";return nil;}
             if([event[@"type"] isEqual:@"item.completed"] && [event[@"item"][@"type"] isEqual:@"agent_message"])
                 answer=str(event[@"item"][@"text"]);
             if([event[@"type"] isEqual:@"turn.completed"]){
@@ -366,6 +396,15 @@ static BOOL allowedURL(NSString *s){
         else reply(nil,@"Could not open Recovery in Finder.");
         return;
     }
+    if([action isEqual:@"capacity"]){
+        dispatch_async(dispatch_get_global_queue(0,0),^{
+            @autoreleasepool {
+                NSDictionary *all=nil;
+                @try {all=capacity();} @catch(id e){all=[NSDictionary dictionary];}
+                dispatch_async(dispatch_get_main_queue(),^{reply(all,nil);});
+            }
+        });return;
+    }
     if([action isEqual:@"status"]){reportConnections(reply);return;}
     if([action isEqual:@"external"]){
         NSString *link=str(p[@"url"]);
@@ -519,6 +558,10 @@ static BOOL allowedURL(NSString *s){
 - (BOOL)windowShouldClose:(id)sender{return confirmQuit();}
 - (NSUInteger)applicationShouldTerminate:(id)sender{return confirmQuit()?1:0;}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(id)sender{return YES;}
+// Quitting ends local turns instead of leaving them writing unattended.
+- (void)applicationWillTerminate:(NSNotification *)note{
+    for(int i=0;i<4;i++){NSTask *cli=nil;@synchronized(stamps){cli=working[i];}if(cli)stopTask(cli);}
+}
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     [mainWindow makeKeyAndOrderFront:nil];return YES;
 }

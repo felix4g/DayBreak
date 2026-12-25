@@ -9,16 +9,39 @@ trap 'rm -rf "$HOME_DIR"' EXIT
 mkdir -p "$HOME_DIR/.local/bin" "$HOME_DIR/Shop" "$HOME_DIR/Documents" "$HOME_DIR/.secret" "$HOME_DIR/Library/Notes" "$HOME_DIR/Library/CloudStorage/Drive/Shop" "$HOME_DIR/Tasks/Grok"
 cat > "$HOME_DIR/.local/bin/claude" <<'S'
 #!/bin/bash
+[ "${1:-}" = auth ] && exit 0
 cat >/dev/null
 printf '%s\n' "$(pwd -P)" "$@" > "$HOME/claude.args"
+soon=$(($(date +%s) + 3600))
+if [ -f "$HOME/claude.full" ]; then
+  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'$soon',"unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":'$soon'}}}}'
+  echo '{"type":"result","is_error":true,"result":"You'"'"'ve hit your session limit"}'
+  exit 1
+fi
+echo '{"type":"system","subtype":"init"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":'$soon',"unifiedWindows":{"five_hour":{"utilization":0.15,"resetsAt":'$soon'},"seven_day":{"utilization":0.03,"resetsAt":1000}}}}'
 [ -f from-codex.txt ] && seen=yes || seen=no
 echo "claude" > from-claude.txt
 printf '{"type":"result","is_error":false,"result":"claude saw codex: %s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$seen"
 S
 cat > "$HOME_DIR/.local/bin/codex" <<'S'
 #!/bin/bash
+[ "${1:-}" = login ] && exit 0
+soon=$(($(date +%s) + 3600))
+if [ "${1:-}" = app-server ]; then
+  # Like the real one, answer only while the input stays open.
+  while read -r line; do case "$line" in *rateLimits/read*)
+    echo '{"id":1,"result":{}}'
+    echo '{"id":2,"result":{"ordinaryUsageAllowed":null,"rateLimits":{"rateLimitReachedType":null,"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":'$soon'},"secondary":{"usedPercent":7,"windowDurationMins":10080,"resetsAt":'$soon'}}}}'
+  esac; done
+  touch "$HOME/server.closed"; exit 0
+fi
 cat >/dev/null
 printf '%s\n' "$(pwd -P)" "$@" > "$HOME/codex.args"
+if [ -f "$HOME/codex.full" ]; then
+  echo '{"type":"turn.failed","error":{"message":"You'"'"'ve hit your usage limit. Try again later."}}'; exit 1
+fi
+[ -f "$HOME/codex.broken" ] && { echo '{"type":"turn.failed","error":{"message":"stream disconnected"}}'; exit 1; }
 echo "codex" > from-codex.txt
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"codex done"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
