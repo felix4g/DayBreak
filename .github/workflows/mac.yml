@@ -19,3 +19,15 @@ jobs:
       - run: npm ci
       - run: npm run mac
       - run: bash scripts/native-test.sh
+      - name: Open the built app
+        run: |
+          mkdir shots
+          open build/Daybreak.app
+          for i in 1 2 3; do sleep 9; screencapture -x shots/$i.png || true; done
+          pgrep -lx Daybreak
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-shots
+          path: shots
+          retention-days: 3
