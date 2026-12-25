@@ -10,3 +10,10 @@ node_modules/
 Projects.json
 .DS_Store
 *.log
+# Private workspace data and local configuration
+Recovery/
+*.daybreak
+*.reply.*
+*.task.*
+*.private.*
+.claude/settings.local.json
