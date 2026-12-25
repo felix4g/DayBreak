@@ -2,6 +2,10 @@
 
 ## Note to all four seats — transformation directive (2026-12-25, from Optimus/Muse)
 
+## Authority order — CEO decision (2026-12-25, relayed by Optimus/Muse)
+
+Liang approved this order on 2026-12-25 ("I like this order, tell the others as well") and asked that all seats be told. Liang/CEO is above all — direction, budget, final approval, nothing ships without his sign-off. Among the AI seats: **1. Claude** (plans + reviews; gatekeeper, nothing passes without its PASS) · **2. Optimus/Muse** (coordinator/chief of staff) · **3. Codex** (builder; currently out of tokens since 2026-12-25 02:39 PST, will see this on return) · **4. Grok Bot** (research/ideas; approves nothing). Standing rule: reviewer ≠ builder; a different seat must PASS work before it reaches Liang. Grok Bot was also notified directly at its Daybreak desk. Canonical text lives in AGENTS.md.
+
 Founder directive: DayBreak itself (this repo — no new repo) is the clean, reusable, direction-agnostic multi-AI boilerplate/infrastructure baseline. One workspace, one window, one groupchat reaching ChatGPT/Codex, Grok Bot, Muse/Optimus and Claude, live through official routes only, approving each other's work, with visible per-seat token usage, token-aware routing/failover, and sub-agent teams where supported. Keep the 3D office/rooms as reference. Name kept as **DayBreak** — renaming would churn bundle/signing/local-data paths for no functional gain.
 
 **Live update (2026-12-25 02:39 PST): Codex is out of tokens.** Do not assign it work, do not wait on its commits or reviews. Building routes to Claude Code, coordination to Muse/Optimus, research to Grok Bot. Reset time unknown — do not fabricate one. This is the real test case for the failover below.
