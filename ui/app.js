@@ -433,13 +433,14 @@ function refreshUsagePanel() {
   if (!modal.open || !view) return;
   const scroll = modal.scrollTop,
     expanded = $("#modal details")?.open;
-  const filter = document.activeElement?.dataset.v;
+  const focused = document.activeElement;
+  const focusKey = (el) => el.tagName + "|" + el.dataset.action + "|" + el.dataset.v;
+  const key = modal.contains(focused) ? focusKey(focused) : null;
   usageView(view.dataset.scope);
   if (expanded && $("#modal details")) $("#modal details").open = true;
-  if (filter) {
-    for (const button of $("#usage").querySelectorAll("button"))
-      if (button.dataset.v === filter) button.focus({ preventScroll: true });
-  }
+  if (key)
+    [...modal.querySelectorAll("button, summary")]
+      .find((el) => focusKey(el) === key)?.focus({ preventScroll: true });
   modal.scrollTop = scroll;
 }
 let usageDay;
@@ -1712,7 +1713,7 @@ function wakeSetup() {
       "</div>",
   );
 }
-const folderUsage = ' If your provider reports actual usage, put a single <!-- daybreak-usage {...} --> line before the answer. Replace {...} with JSON containing only available numeric fields input_tokens, output_tokens, total_tokens for this request, plan_used_percent for the account, and optional plan_resets_at as an ISO date string. Never estimate or repeat example values. Omit the line if unknown.';
+const folderUsage = ' If your provider reports actual usage, put a single <!-- daybreak-usage {...} --> line before the answer. Replace {...} with a JSON object. For this request, supply total_tokens or both input_tokens and output_tokens. Omit token fields if neither is available. You may also include plan_used_percent and plan_resets_at (ISO date) when reported. Never estimate or repeat example values. Omit the line if unknown.';
 const routineText = () =>
   "Each request comes from my Daybreak app and has two fields: task and reply_file. Do the task and answer as yourself. Save only your answer, as plain text, in my Google Drive folder “" +
   (available[1]?.folder || "Daybreak Grok Bot") +
@@ -1964,7 +1965,7 @@ setInterval(syncOpenUsage, 30000);
 window.addEventListener("focus", syncOpenUsage);
 document.addEventListener("visibilitychange", syncOpenUsage);
 setInterval(() => {
-  if (!$("#usage")) refreshLimits();
+  if (document.hidden || !modal.open || !$("#usage")) refreshLimits();
 }, 300000);
 const leftText = (i) =>
   spent(limits[i])

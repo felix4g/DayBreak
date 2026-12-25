@@ -147,6 +147,7 @@ function run() {
       w.setInterval = (fn, ms) => {
         if (ms === 4600) w.pollers.push(fn);
         if (ms === 30000) w.pollUsage = fn;
+        if (ms === 300000) w.pollBackground = fn;
       };
       w.webkit = { messageHandlers: { daybreak: { postMessage: calls } } };
       w.HTMLDialogElement.prototype.showModal = function () {
@@ -609,10 +610,18 @@ const wake = async () => {
   // launch another AI request, erase local counts or change the filter.
   await wake();
   const countBefore = qs("#tokenTotal").textContent;
+  qs("#modal summary").focus();
   plan[0] = plenty(25);
   await app.window.pollUsage();
   assert(qs("#usage").textContent.includes("75% left"));
   assert(qs("#chatPeople").textContent.includes("75% left"));
+  assert.equal(doc().activeElement, qs("#modal summary"));
+  Object.defineProperty(doc(), "hidden", { configurable: true, value: true });
+  plan[0] = plenty(28);
+  app.window.pollBackground();
+  await wake();
+  assert(qs("#usage").textContent.includes("72% left"));
+  delete doc().hidden;
   plan[0] = plenty(20);
   app.window.dispatchEvent(new app.window.Event("focus"));
   await wake();
@@ -921,10 +930,11 @@ const wake = async () => {
   collected = ({ seat }) => ({
     answer: (seat === 1
       ? '<!-- daybreak-usage {"input_tokens":18,"output_tokens":7,"plan_used_percent":31} -->\n'
-      : "") + "Late " + seat,
+      : '<!-- daybreak-usage {"output_tokens":7} -->\n') + "Late " + seat,
   });
   await nextPoll();
   assert(cache.threads.general.feed.some((m) => m.text === "Late 1"));
+  assert(cache.threads.general.feed.some((m) => m.text === "Late 2"));
   assert.equal(qs("#tokenTotal").textContent, String(priorTotal + 25));
   assert(qs("#usage").textContent.includes("69% left"));
   assert(qs("#usage").textContent.includes("Unreported"));
