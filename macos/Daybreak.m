@@ -355,7 +355,7 @@ static void reportConnections(Reply reply){
             @autoreleasepool {
                 NSDictionary *record=nil;
                 @try {record=connection(i);}
-                @catch(id problem){record=@{@"mode":@"manual",@"label":@"Check tool",@"info":@"Connection check failed. Use a manual handoff."};}
+                @catch(id problem){record=@{@"mode":@"manual",@"label":@"Check tool",@"info":@"Connection check failed. Quit and reopen Daybreak, then check again."};}
                 @synchronized(reports){reports[@(i).stringValue]=record;}
             }
         });
