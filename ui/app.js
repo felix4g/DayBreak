@@ -236,6 +236,8 @@ function deskNow(i) {
   if (ask) return ["Asked", "now", who(ask.by) + " asked on GitHub", ask.at];
   if (route(i) === "manual")
     return ["Not connected", "warn", "Cannot reply yet"];
+  if (currentCheck(i)?.state === "failed")
+    return ["Problem", "warn", currentCheck(i).note];
   return ["Idle", "ok", leftText(i) || "Free for work"];
 }
 // The team's public GitHub thread. Reading it needs no sign-in and no AI.
@@ -1506,7 +1508,9 @@ function connectionCard([name, , , job, url], i) {
         ? ["Waiting for a reply", "now"]
         : failed
           ? ["Problem", "warn"]
-          : on
+          : kind === "folder"
+            ? ["Linked, not tested", "now"]
+            : on
             ? ["Connected", "ok"]
             : [now.label || "Not connected", "warn"];
   const main = [],
@@ -1593,7 +1597,7 @@ function connect() {
       '</strong><p class="detail">' +
       (direct.length
         ? "One setup window installs and signs in " +
-          names(direct) +
+          new Intl.ListFormat("en").format(direct.map((i) => tools[i])) +
           ". You sign in with each provider yourself. This page updates when you finish."
         : "Send each one a short test to see real replies.") +
       '</p><div class="actions">' +
@@ -2315,7 +2319,7 @@ function chatHint() {
     ? "Use @Claude, @Grok, @Muse, @Codex or @all."
     : target === "team"
       ? busy
-        ? "Everyone still to speak will read this."
+        ? "Everyone free will read this."
         : offline().length
           ? "Goes to " + addressed(target) + "."
           : "All four · Claude opens, the others work side by side, Claude sums up."
@@ -3090,6 +3094,12 @@ async function runTurn(room, m, turn) {
     if (limited(e)) markSpent(seat);
     else {
       const why = e.message || "Check this connection.";
+      checks[seat] = {
+        connection: identity(seat),
+        state: "failed",
+        note: why,
+        at: Date.now(),
+      };
       if (/^Sign-in needed/.test(why)) detect();
       // One desk's problem does not stop the others from replying.
       if (room.meeting === m && m.turns.some((t) => t !== turn && t.state !== "done")) {
