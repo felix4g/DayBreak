@@ -17,3 +17,4 @@ Recovery/
 *.task.*
 *.private.*
 .claude/settings.local.json
+*.blend1

@@ -513,7 +513,7 @@ export function studio(container, labels, choose) {
       ball(s, 0, 0.119, 0.44, 0.072, 0.058, 0.072, black);
     }
     chars.push({
-      ...person(n, rig, head, kit),
+      ...person(n, rig, head),
       head,
       rig,
       blink: rand() * 4,
