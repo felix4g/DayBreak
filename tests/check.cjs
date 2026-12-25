@@ -59,7 +59,7 @@ const calls = async ({ action, params }) => {
       if (!github) throw new Error("Could not read the GitHub thread.");
       return { items: github };
     case "capacity":
-      return structuredClone(plan);
+      return plan === "hang" ? new Promise(() => {}) : structuredClone(plan);
     case "workspace":
       team =
         params.op === "choose"
@@ -160,7 +160,7 @@ function run() {
       w.TextDecoder = TextDecoder;
       w.TextEncoder = TextEncoder;
       const old = w.setTimeout.bind(w);
-      w.setTimeout = (fn, t, ...args) => old(fn, t === 2300 ? 2 : t, ...args);
+      w.setTimeout = (fn, t, ...args) => old(fn, t === 2300 ? 2 : t === 45000 ? 40 : t, ...args);
     },
   });
   return app;
@@ -567,7 +567,7 @@ const wake = async () => {
   app.window.close();
   // Takeover, balance and independent review.
   const plenty = (used) => ({
-    at: 1,
+    at: Date.now() / 1000 - 60,
     limited: false,
     windows: [{ name: "5-hour", used }],
   });
@@ -626,6 +626,15 @@ const wake = async () => {
   app.window.dispatchEvent(new app.window.Event("focus"));
   await wake();
   assert(qs("#usage").textContent.includes("80% left"));
+  // A read that never answers does not stop the next one.
+  const readings = plan;
+  plan = "hang";
+  await app.window.pollUsage();
+  plan = { ...readings, 0: plenty(40) };
+  await app.window.pollUsage();
+  assert(qs("#usage").textContent.includes("60% left"));
+  plan = readings;
+  await app.window.pollUsage();
   assert.equal(qs("#tokenTotal").textContent, countBefore);
   assert.deepEqual(orders, [3, 0]);
   app.window.close();

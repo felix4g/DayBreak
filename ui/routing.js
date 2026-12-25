@@ -40,7 +40,6 @@ export function builder({ modes, limits = {} }) {
   const [claude, codex] = LOCAL.map((i) => left(limits[i]));
   return claude !== null && codex !== null && claude - codex >= 15 ? 0 : 3;
 }
-// Keep a limit seen during a run until a newer provider report clears it.
 // Plan usage reported in folder replies, without entries whose reset passed.
 export function planLimits(plans, now = Date.now()) {
   const next = {};
@@ -53,6 +52,20 @@ export function planLimits(plans, now = Date.now()) {
       };
   return next;
 }
+// The last readings from the local tools, without what has since expired. These
+// are the same rules the Mac side applies, for when it cannot be reached.
+export function currentLimits(readings, now = Date.now()) {
+  const next = {};
+  for (const [seat, r] of Object.entries(readings || {})) {
+    const fresh = (end, trust) =>
+      end ? end * 1000 > now : now - r.at * 1000 < trust;
+    const windows = (r.windows || []).filter((w) => fresh(w.resetsAt, 86400000));
+    const limited = !!r.limited && fresh(r.resetsAt, 3600000);
+    next[seat] = { ...r, windows, limited };
+  }
+  return next;
+}
+// Keep a limit seen during a run until a newer provider report clears it.
 export function mergeLimits(fresh, marks, now = Date.now()) {
   const next = { ...fresh };
   for (const [seat, mark] of Object.entries(marks)) {

@@ -18,6 +18,7 @@ import {
   mergeLimits,
   usageOut,
   planLimits,
+  currentLimits,
   subTeams,
 } from "./routing.js";
 import {
@@ -1921,11 +1922,19 @@ let nativeLimits = {},
   readAgain = false;
 function applyLimits() {
   const before = JSON.stringify(limits);
-  limits = mergeLimits({ ...planLimits(plans), ...nativeLimits }, marks);
+  limits = mergeLimits({ ...planLimits(plans), ...currentLimits(nativeLimits) }, marks);
   if (JSON.stringify(limits) === before) return;
   paint();
   refreshUsagePanel();
 }
+// A read that never answers must not stop every later one.
+const readCapacity = () =>
+  Promise.race([
+    post("capacity"),
+    new Promise((_, fail) =>
+      setTimeout(() => fail(new Error("No answer")), 45000),
+    ),
+  ]);
 async function refreshLimits() {
   if (readingLimits) {
     readAgain = true;
@@ -1936,9 +1945,9 @@ async function refreshLimits() {
     do {
       readAgain = false;
       try {
-        nativeLimits = (await post("capacity")) || {};
+        nativeLimits = (await readCapacity()) || {};
       } catch {
-        // Keep the last report on a transient bridge failure.
+        // Keep the last report until its own reset or age limit passes.
       }
       applyLimits();
     } while (readAgain);
@@ -1967,6 +1976,7 @@ function syncOpenUsage() {
   if (!document.hidden && modal.open && $("#usage")) return refreshLimits();
 }
 setInterval(syncOpenUsage, 30000);
+setInterval(applyLimits, 60000);
 window.addEventListener("focus", syncOpenUsage);
 document.addEventListener("visibilitychange", syncOpenUsage);
 setInterval(() => {

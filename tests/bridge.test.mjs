@@ -356,6 +356,7 @@ import {
   builder,
   mergeLimits,
   planLimits,
+  currentLimits,
   usageOut,
   subTeams,
 } from "../ui/routing.js";
@@ -638,4 +639,27 @@ test("desks working side by side are told whose replies are still coming", () =>
   assert.doesNotMatch(text(close), /Working on this same message now/);
   const named = startRound({ target: "named", topic: "Hello", seats: [1, 2] });
   assert.doesNotMatch(agenda(null, [], named, named.turns[1]), /Working on this same/);
+});
+
+test("a local plan reading expires even when no newer one arrives", () => {
+  const at = 1_800_000_000,
+    ms = at * 1000,
+    hour = 3600000;
+  const readings = {
+    0: {
+      at,
+      limited: true,
+      windows: [
+        { name: "5-hour", used: 100, resetsAt: at + 3600 },
+        { name: "Weekly", used: 20, resetsAt: at + 86400 },
+      ],
+    },
+    3: { at, limited: false, windows: [{ name: "Weekly", used: 40 }] },
+  };
+  assert.equal(left(currentLimits(readings, ms)[0]), 0);
+  // The full window reset and the block without a reset time is an hour old.
+  assert.equal(left(currentLimits(readings, ms + hour)[0]), 80);
+  assert.equal(left(currentLimits(readings, ms + hour)[3]), 60);
+  for (const seat of [0, 3])
+    assert.equal(left(currentLimits(readings, ms + 24 * hour)[seat]), null);
 });
