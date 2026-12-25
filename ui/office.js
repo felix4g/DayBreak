@@ -1207,6 +1207,7 @@ export function studio(container, labels, choose) {
         : "Idle";
   }
   function resize() {
+    if (!container.clientWidth || !container.clientHeight) return;
     w = container.clientWidth;
     h = container.clientHeight;
     renderer.setSize(w, h, false);

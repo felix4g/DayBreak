@@ -1258,3 +1258,120 @@ body:has(dialog[open]) {
     max-height: 80px;
   }
 }
+#chatPeople {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 12px 14px 10px;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+#chatPeople button {
+  display: grid;
+  justify-items: center;
+  position: relative;
+  gap: 4px;
+  padding: 7px 2px;
+  font-size: 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+}
+#chatPeople .portrait {
+  width: 33px;
+  height: 33px;
+}
+#chatPeople [aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--accent);
+  border-color: #d7d5ff;
+}
+#chatPeople .speaking:after {
+  content: "";
+  position: absolute;
+  background: #24b682;
+  top: 7px;
+  left: calc(50% + 9px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid white;
+}
+#chatPeople button:hover {
+  background: var(--wash);
+}
+#teamroom:has(#round:not([hidden])) #say {
+  min-height: 38px;
+  height: 40px;
+}
+#teamroom:has(#round:not([hidden])) #compose > .between {
+  display: none;
+}
+#round {
+  background: #f8f8ff;
+  gap: 6px;
+}
+#round .actions {
+  gap: 6px;
+}
+#say {
+  resize: vertical;
+}
+#teamroom .empty-chat {
+  margin: 14% auto 3%;
+}
+.empty-chat h3 {
+  line-height: 1.3;
+}
+.chatPreview {
+  background: #f6f6fc;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 24vh;
+  border-radius: 12px;
+  padding: 13px;
+  line-height: 1.5;
+}
+.wideChat main {
+  display: block;
+  background: #f7f7fc;
+}
+.wideChat #stage {
+  display: none;
+}
+.wideChat #teamroom {
+  max-width: 860px;
+  margin: auto;
+  height: 100%;
+  border-inline: 1px solid var(--line);
+}
+.wideChat #messages {
+  padding: 25px 5%;
+}
+.wideChat #chatPeople button {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  font-size: 14px;
+}
+@media (max-height: 740px) {
+  #chatPeople {
+    padding: 5px 10px;
+    gap: 2px;
+  }
+  #chatPeople button {
+    display: flex;
+    justify-content: center;
+    padding: 5px 1px;
+  }
+  #chatPeople .portrait {
+    width: 24px;
+    height: 24px;
+  }
+  #chatPeople .speaking:after {
+    top: 0;
+    left: 15%;
+  }
+  #teamroom:has(#round:not([hidden])) #chatHint {
+    display: none;
+  }
+}

@@ -298,6 +298,39 @@ const wake = async () => {
     "PASS: sync pauses, distinct folder bindings, correct context, wrong and matching challenge replies",
   );
   app.window.close();
+  app = run();
+  await wake();
+  orders = [];
+  testCode = "";
+  replySeat = 0;
+  app.window.daybreakMenu("chat");
+  qs("#say").value = "Test request";
+  for (let i of [1, 3]) qs('#chatPeople [data-v="' + i + '"]').click();
+  assert.equal(qs("#say").value, "@Grok @Codex Test request");
+  click("sendChat");
+  click("confirmChat");
+  await wake();
+  assert.deepEqual(orders, [1]);
+  qs("#say").value = "@Muse Next question";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("skipChat");
+  await wake();
+  assert.deepEqual(orders, [1, 3]);
+  assert(qs("#messages").textContent.includes("skipped by the founder"));
+  assert(!cache.threads[cache.current].meeting);
+  app.window.close();
+  app = run();
+  await wake();
+  assert(!qs("#teamroom").hidden);
+  assert.equal(qs("#say").value, "@Muse Next question");
+  click("wideChat");
+  assert(doc().body.classList.contains("wideChat"));
+  click("office");
+  assert(!doc().body.classList.contains("wideChat"));
+  console.log(
+    "PASS: shared room, multi-mentions, skip, draft recovery and expanded chat",
+  );
+  app.window.close();
 })().catch((e) => {
   console.error(e);
   if (app) console.error(qs("body").textContent.trim().slice(0, 850));

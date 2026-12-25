@@ -119,7 +119,12 @@ test("idle movement returns to all desks, including interrupted trips", () => {
       }
 });
 test("each later reply sees previous speakers and Claude closes the round", () => {
-  const meeting = { topic: "Decide", index: 4, seats: seatsFor("team") };
+  const meeting = {
+    target: "team",
+    topic: "Decide",
+    index: 4,
+    seats: seatsFor("team"),
+  };
   assert.deepEqual(meeting.seats, [0, 1, 2, 3, 0]);
   assert.deepEqual(seatsFor("2"), [2]);
   const prompt = agenda(
@@ -156,4 +161,22 @@ test("meeting seats are distinct and every visitor can return home", () => {
     assert.deepEqual([path.x, path.z], [i, -3]);
   }
   assert.equal(ends.size, 4);
+});
+
+import { recipients } from "../ui/conversation.js";
+test("only founder prefixes choose who speaks in the shared room", () => {
+  assert.equal(recipients("@All team", "0"), "team");
+  assert.equal(recipients("@Muse, @Claude @muse hi", "team"), "2,0");
+  assert.equal(recipients("@Grok Bot @codex help", "team"), "1,3");
+  assert.equal(recipients("@Unknown hello", "team"), null);
+  assert.equal(recipients("Please quote @Codex", "1"), "1");
+  assert.equal(recipients("email@company.org", "team"), "team");
+  assert(
+    !agenda(null, [], {
+      target: "1,2",
+      topic: "test",
+      index: 1,
+      seats: [1, 2],
+    }).includes("Close the meeting"),
+  );
 });

@@ -457,6 +457,7 @@ static BOOL allowedURL(NSString *s){
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     [mainWindow makeKeyAndOrderFront:nil];return YES;
 }
+- (void)chat:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('chat')" completionHandler:nil];}
 - (void)projects:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('projects')" completionHandler:nil];}
 - (void)connections:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('connect')" completionHandler:nil];}
 - (void)newProject:(id)sender{[office evaluateJavaScript:@"window.daybreakMenu('new')" completionHandler:nil];}
@@ -475,6 +476,7 @@ static BOOL allowedURL(NSString *s){
     [menu addItemWithTitle:@"Quit Daybreak" action:@selector(terminate:) keyEquivalent:@"q"];
     NSMenu *file=[self submenu:@"File" in:bar];
     [file addItemWithTitle:@"New Project" action:@selector(newProject:) keyEquivalent:@"n"].target=self;
+    [file addItemWithTitle:@"Team Chat" action:@selector(chat:) keyEquivalent:@"t"].target=self;
     [file addItemWithTitle:@"Projects…" action:@selector(projects:) keyEquivalent:@"o"].target=self;
     [file addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
     NSMenu *edit=[self submenu:@"Edit" in:bar];

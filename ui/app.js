@@ -1,4 +1,4 @@
-import { seatsFor, agenda, transcript } from "./conversation.js";
+import { recipients, seatsFor, agenda, transcript } from "./conversation.js";
 import { clockMode, countTokens, summarize, unpackReply } from "./activity.js";
 import { importProject } from "./import.js";
 const initial = window.daybreakState;
@@ -262,7 +262,7 @@ window.addEventListener("focus", syncTime);
 syncTime();
 let projects = Array.isArray(initial.projects) ? initial.projects : [],
   project = projects.find((p) => p.id === initial.current),
-  draft = "",
+  draft = initial.draft || "",
   available = {},
   isLocal = true,
   running = new Set();
@@ -315,6 +315,10 @@ modal.addEventListener("click", (e) => {
 });
 function paint() {
   let f = $("#brief");
+  const selection =
+    f && f === document.activeElement
+      ? [f.selectionStart, f.selectionEnd]
+      : null;
   if (f) draft = f.value;
   let roster =
     '<section><div class="between"><div class="row"><h2>Your team</h2><span class="count">4</span></div>' +
@@ -372,16 +376,20 @@ function paint() {
     "</small>" +
     btn("help", "How it works", "flat tiny") +
     "</footer>";
+  if (selection && $("#brief")) {
+    $("#brief").focus();
+    $("#brief").setSelectionRange(...selection);
+  }
   icons();
   statuses();
   renderChat();
 }
 function statuses() {
-  office?.meeting(chatRoom().meeting?.target === "team");
+  office?.meeting(groupRound());
   people.forEach((p, i) => {
     let [s, c] = project ? stateOf(i) : ["Idle", ""];
     if (inMeeting(i)) [s, c] = ["Chatting", "busy"];
-    else if (chatRoom().meeting?.target === "team") [s, c] = ["Meeting", "now"];
+    else if (groupRound()) [s, c] = ["Meeting", "now"];
     let el = $("#status" + i);
     el.dataset.work = s;
     el.textContent = s;
@@ -434,6 +442,9 @@ function persist() {
       ledger,
       checks,
       threads,
+      draft: $("#brief")?.value ?? draft,
+      drafts: Object.fromEntries(draftChat),
+      chatOpen: !$("#teamroom").hidden,
     })
     .catch((e) =>
       tell(
@@ -1449,7 +1460,19 @@ function workPacket(p, i) {
 let autoMeeting = null,
   meetingBusy = false,
   checkingReply = false;
-const draftChat = new Map();
+const draftChat = new Map(Object.entries(initial.drafts || {}));
+let saveTimer;
+function saveDraft() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 350);
+}
+document.addEventListener("input", (e) => {
+  if (e.target.id === "brief") {
+    draft = e.target.value;
+    saveDraft();
+  }
+});
+const groupRound = () => chatRoom().meeting?.target === "team";
 function who(m) {
   return m?.seats[m.index];
 }
@@ -1457,7 +1480,8 @@ function inMeeting(i) {
   let m = chatRoom().meeting;
   return who(m) === i && (meetingBusy || !!m?.ticket);
 }
-function openTeam(open = true) {
+function openTeam(open = true, remember = true) {
+  if (!open) setWide(false);
   if (open && document.body.classList.contains("zoom")) viewMode();
   $("#teamroom").hidden = !open;
   side.hidden = open;
@@ -1469,20 +1493,99 @@ function openTeam(open = true) {
     $("#say").value = draftChat.get(threadKey()) || "";
     $("#audience").value = "team";
     chatHint();
-    persist();
   }
+  if (remember) persist();
   renderChat();
+  if (open) $("#messages").scrollTop = $("#messages").scrollHeight;
 }
+function setWide(wide) {
+  document.body.classList.toggle("wideChat", wide);
+  const control = $("[data-action=wideChat]");
+  control.innerHTML = icon(wide ? "minimize-2" : "maximize-2");
+  control.title = wide ? "Show office" : "Expand team chat";
+  control.setAttribute("aria-label", control.title);
+  icons();
+}
+function chatTarget() {
+  return recipients($("#say").value, $("#audience").value);
+}
+const addressed = (target) =>
+  target === "team"
+    ? "all four"
+    : seatsFor(target)
+        .map((i) => roles[i])
+        .join(" → ");
 function chatHint() {
-  $("#chatHint").textContent =
-    $("#audience").value === "team"
-      ? "Five turns. Claude opens, Grok, Muse and Codex respond, then Claude summarizes."
-      : "One reply in this shared thread. Other desks see it on their next turn.";
+  const target = chatTarget(),
+    busy = !!chatRoom().meeting;
+  const text = !target
+    ? "Use @Claude, @Grok, @Muse, @Codex or @all."
+    : target === "team"
+      ? "All four · Claude opens and summarizes in five turns."
+      : addressed(target) + " · Replies stay visible to the team.";
+  $("#chatHint").textContent = (busy ? "Draft for later. " : "") + text;
+  const btn = $("[data-action=sendChat]");
+  btn.disabled = busy || !target;
+  btn.title = busy ? "Finish this round to send" : "Review message (⌘ Return)";
+  $all("#chatPeople button").forEach((b, i) =>
+    b.setAttribute(
+      "aria-pressed",
+      String(!!target && target !== "team" && seatsFor(target).includes(i)),
+    ),
+  );
 }
-$("#say").addEventListener("input", () =>
-  draftChat.set(threadKey(), $("#say").value),
-);
+function mention(value) {
+  const say = $("#say");
+  let t = say.value
+    .trimStart()
+    .replace(
+      /^(?:@(?:claude|grok(?: bot)?|muse|codex|all|team)(?:[\s,:]+|$))+/i,
+      "",
+    );
+  const cur = chatTarget();
+  const list = cur && cur !== "team" ? seatsFor(cur) : [];
+  if (value === "team") list.length = 0;
+  else {
+    const idx = list.indexOf(Number(value));
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(Number(value));
+  }
+  const next = list.map((i) => "@" + roles[i].split(" ")[0] + " ").join("") + t;
+  if (next.length > say.maxLength)
+    return tell("Shorten your draft to add a mention.");
+  $("#audience").value = "team";
+  say.value = next;
+  say.focus();
+  say.setSelectionRange(next.length, next.length);
+  say.dispatchEvent(new Event("input"));
+}
+$("#say").addEventListener("input", () => {
+  draftChat.set(threadKey(), $("#say").value);
+  chatHint();
+  saveDraft();
+});
+$("#say").addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    if (!chatRoom().meeting) reviewChat();
+  }
+});
 $("#audience").addEventListener("change", chatHint);
+function skipTurn() {
+  const room = chatRoom(),
+    m = room.meeting;
+  if (!m || meetingBusy) return;
+  const n = who(m);
+  append(room, -2, roles[n] + " skipped by the founder. No reply recorded.");
+  m.index++;
+  Object.assign(m, { ticket: "", binding: "", prompt: "", error: "" });
+  if (m.index === m.seats.length) {
+    room.meeting = null;
+    autoMeeting = null;
+  }
+  chatChanged();
+  if (room.meeting && autoMeeting) advanceChat();
+}
 function renderChat() {
   const room = chatRoom(),
     m = room.meeting,
@@ -1492,6 +1595,25 @@ function renderChat() {
   if ($("#teamroom").hidden) return;
   $("#topic").textContent =
     threadKey() === "general" ? "General · All four desks" : label(project);
+  $("#chatPeople").innerHTML = people
+    .map(
+      ([name], i) =>
+        '<button data-action="mention" data-v="' +
+        i +
+        '" title="Mention ' +
+        name +
+        " · " +
+        esc(modeLabel(i)) +
+        '" class="' +
+        (seat === i ? "speaking" : "") +
+        '">' +
+        portrait(i) +
+        "<span>" +
+        name.split(" ")[0] +
+        "</span></button>",
+    )
+    .join("");
+  chatHint();
   const log = $("#messages"),
     atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 85;
   log.innerHTML = room.feed.length
@@ -1523,15 +1645,24 @@ function renderChat() {
             '<div class="between"><small>' +
             esc(msg.source) +
             "</small>" +
+            '<div class="row">' +
+            (!founder
+              ? btn(
+                  "mention",
+                  "@" + roles[msg.seat].split(" ")[0],
+                  "flat tiny",
+                  msg.seat,
+                )
+              : "") +
             btn("copyMsg", "Copy", "flat tiny", i) +
+            "</div>" +
             "</div></div></article>"
           );
         })
         .join("")
-    : '<div class="empty-chat"><div class="row">' +
-      people.map((p, i) => portrait(i)).join("") +
-      '</div><h3>Bring the team together</h3><p class="detail">Start a discussion or ask one desk to weigh in. Replies and project updates stay in this thread.</p></div>';
-  $("#compose").hidden = !!m;
+    : '<div class="empty-chat"><h3>One room, four teammates</h3><p class="detail">Talk to everyone, or tap one or more names above to choose who replies. Each speaker sees the recent conversation.</p>' +
+      btn("connect", "Check connections", "secondary tiny", "", "cable") +
+      "</div>";
   $("#round").hidden = !m;
   if (m) {
     const waiting = m.ticket
@@ -1568,10 +1699,13 @@ function renderChat() {
       (autoMeeting && meetingBusy
         ? btn("pauseChat", "Pause after reply", "flat tiny")
         : "") +
+      (!meetingBusy && m.index + 1 < m.seats.length
+        ? btn("skipChat", "Skip turn", "flat tiny")
+        : "") +
       (!meetingBusy ? btn("stopChat", "End round", "flat tiny") : "") +
       "</div>";
   }
-  if (atEnd || m) log.scrollTop = log.scrollHeight;
+  if (atEnd) log.scrollTop = log.scrollHeight;
   icons();
 }
 function reviewChat(resume = false) {
@@ -1585,22 +1719,27 @@ function reviewChat(resume = false) {
   )
     return tell("Wait for active work or pause the project first.");
   if (!resume && !$("#say").value.trim()) return $("#say").focus();
-  const target = resume ? m.target : $("#audience").value;
+  if (!resume && m) return;
+  const target = resume ? m.target : chatTarget();
+  if (!target) return tell("Check the names at the start of your message.");
   const seats = resume ? m.seats.slice(m.index) : seatsFor(target);
   show(
     "Share with the team",
-    Array.from(new Set(seats))
-      .map(
-        (seat) =>
-          '<div class="row">' +
-          portrait(seat) +
-          "<div><strong>" +
-          roles[seat] +
-          "</strong><small>" +
-          esc(modeLabel(seat)) +
-          "</small></div></div>",
-      )
-      .join("") +
+    '<div class="chatPreview">' +
+      esc(resume ? m.topic : $("#say").value.trim()) +
+      "</div>" +
+      Array.from(new Set(seats))
+        .map(
+          (seat) =>
+            '<div class="row">' +
+            portrait(seat) +
+            "<div><strong>" +
+            roles[seat] +
+            "</strong><small>" +
+            esc(modeLabel(seat)) +
+            "</small></div></div>",
+        )
+        .join("") +
       '<p class="detail">Daybreak shares your topic, recent messages and relevant project updates with each listed desk. Messages stay in this team thread for later turns. Manual handoffs wait for you.</p>' +
       '<div class="note">Up to ' +
       seats.length +
@@ -1608,10 +1747,7 @@ function reviewChat(resume = false) {
       " may use plan limits or paid API credits. Folder messages are saved as plain text.</div>" +
       btn(
         "confirmChat",
-        resume
-          ? "Resume discussion"
-          : "Send to " +
-              (target === "team" ? "all four" : roles[Number(target)]),
+        resume ? "Resume discussion" : "Send to " + addressed(target),
         "primary",
         resume ? "resume" : "new",
         "send",
@@ -1621,18 +1757,19 @@ function reviewChat(resume = false) {
 function beginChat(resume) {
   const room = chatRoom();
   if (!resume) {
-    const target = $("#audience").value,
+    const target = chatTarget(),
       topic = $("#say").value.trim();
-    if (room.meeting || !topic) return;
+    if (room.meeting || !topic || !target) return;
     room.meeting = { target, topic, seats: seatsFor(target), index: 0 };
     append(
       room,
       -1,
       topic,
-      target === "team" ? "All four desks" : "To " + roles[Number(target)],
+      target === "team" ? "All four desks" : "To " + addressed(target),
     );
     $("#say").value = "";
     draftChat.delete(threadKey());
+    $("#audience").value = "team";
   }
   if (!room.meeting) return;
   autoMeeting = { room, connections: people.map((_, i) => identity(i)) };
@@ -1720,6 +1857,7 @@ async function advanceChat() {
     });
     if (r.ticket) {
       m.ticket = r.ticket;
+      m.sentAt = Date.now();
       m.binding = available[seat].binding;
     } else if (!acceptChat(room, m, r.answer, mode, r.usage))
       throw Error("No usable reply.");
@@ -1862,6 +2000,15 @@ document.addEventListener("click", async (e) => {
       return;
     }
     switch (a) {
+      case "skipChat":
+        skipTurn();
+        break;
+      case "wideChat":
+        setWide(!document.body.classList.contains("wideChat"));
+        break;
+      case "mention":
+        mention(v);
+        break;
       case "chat":
         openTeam(true);
         break;
@@ -2211,9 +2358,14 @@ window.daybreakMenu = (choice) => {
   if (choice === "new") {
     if (chooseProject(null)) $("#brief").focus();
   }
+  if (choice === "chat") {
+    openTeam(true);
+    $("#say").focus();
+  }
   if (choice === "connect") connect();
   if (choice === "projects") history();
   if (choice === "help") how();
 };
 paint();
+if (initial.chatOpen !== false) openTeam(true, false);
 detect();
