@@ -61,7 +61,8 @@ by: split bob + pastel gradient, red makeup, white-crop/black-suit contrast.
 
 ### David Martinez (*Cyberpunk: Edgerunners*)
 Warm brown skin, light-brown expressive eyes, dark-brown hair in a tall quiff
-with shaved sides. Signature: his mother's bright **yellow EMT jacket** with
+swept up/back with shaved sides carrying a light zigzag pattern (per Liang's
+reference photos). Signature: his mother's bright **yellow EMT jacket** with
 glowing blue collar lining and a green emblem on the back, over a black tee,
 two gold chains (one with a cross), grey cropped sweatpants with yellow side
 straps, white sneakers with blue straps. Lean athletic build that bulks up as
@@ -188,7 +189,8 @@ color each; faces distinct per character (see below).
 - Posture/anim: ramrod straight, small bow on greeting, hands folded idle.
 
 ### Codex — "the builder" (David energy) — LOCKED, Liang-approved on concept v2
-- Hair: dark brown `#2e2018` tall quiff, shaved sides (texture/paint the fade).
+- Hair: dark brown `#2e2018` tall quiff swept up/back, shaved sides with a
+  light zigzag pattern painted/textured into the fade (Liang's photos).
 - Face: warm brown skin `#c68e5e`, wide earnest brown eyes, thick brows,
   open grin; tired variant with under-eye shadow when usage is low.
 - Outfit: oversized **safety-yellow jacket** `#f5c518`, high collar with cyan
