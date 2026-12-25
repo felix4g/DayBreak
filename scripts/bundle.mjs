@@ -58,8 +58,10 @@ echo "Go back to Daybreak. It updates by itself."
 `;
 for(const old of ['Claude','Codex'])rmSync(assets+old+' Login.command',{force:true});
 const helpers=Object.fromEntries(Object.keys(tools).map(n=>[n,[n]]));
-// Muse Code needs its own paid plan, so only its own button sets it up.
+// Muse Code needs its own paid plan, so the default helper skips it.
 helpers.Everyone=['Claude Code','Codex','Grok Build'];
+// Opt-in only, when the user explicitly chooses the paid Muse Code route.
+helpers.Four=[...helpers.Everyone,'Muse Code'];
 for(const [name,names] of Object.entries(helpers)){
  const path=assets+'Connect '+name+'.command';
  writeFileSync(path,setup(names));chmodSync(path,0o755);

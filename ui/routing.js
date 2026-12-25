@@ -44,11 +44,14 @@ export function builder({ modes, limits = {} }) {
 export function planLimits(plans, now = Date.now()) {
   const next = {};
   for (const [seat, p] of Object.entries(plans || {}))
-    if (now < (p.resetsAt ? p.resetsAt * 1000 : p.at + 86400000))
+    if (now < (p.resetsAt != null ? p.resetsAt * 1000 : p.at + 86400000))
       next[seat] = {
         at: p.at / 1000,
-        limited: false,
-        windows: [{ name: "Plan", used: p.used, resetsAt: p.resetsAt }],
+        limited: p.remaining === 0,
+        ...(Number.isSafeInteger(p.remaining) && p.remaining >= 0 && { remaining: p.remaining }),
+        ...(p.resetsAt && { resetsAt: p.resetsAt }),
+        windows: Number.isFinite(p.used)
+          ? [{ name: "Plan", used: p.used, resetsAt: p.resetsAt }] : [],
       };
   return next;
 }
@@ -65,12 +68,21 @@ export function currentLimits(readings, now = Date.now()) {
   }
   return next;
 }
+// Use the newest meaningful report. Do not let an empty native poll
+// erase an explicit balance or let an older balance override a new reset.
+export function latestPlan(local, report) {
+  if (!report) return local;
+  if (local && (local.limited || local.windows?.length) &&
+      (local.at > report.at || (local.limited && Math.floor(report.at) === local.at)))
+    return local;
+  return report;
+}
 // Keep a limit seen during a run until a newer provider report clears it.
 export function mergeLimits(fresh, marks, now = Date.now()) {
   const next = { ...fresh };
   for (const [seat, mark] of Object.entries(marks)) {
     const report = fresh[seat];
-    if (now > mark.until || (report && report.at * 1000 > mark.at)) {
+    if (now >= mark.until || (!mark.holdUntilReset && report && report.at * 1000 > mark.at)) {
       delete marks[seat];
       continue;
     }

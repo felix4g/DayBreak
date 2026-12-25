@@ -357,6 +357,7 @@ import {
   mergeLimits,
   planLimits,
   currentLimits,
+  latestPlan,
   usageOut,
   subTeams,
 } from "../ui/routing.js";
@@ -662,4 +663,41 @@ test("a local plan reading expires even when no newer one arrives", () => {
   assert.equal(left(currentLimits(readings, ms + hour)[3]), 60);
   for (const seat of [0, 3])
     assert.equal(left(currentLimits(readings, ms + 24 * hour)[seat]), null);
+});
+
+test("remaining plan tokens are explicit and never derived from consumption", () => {
+  const parse = (data) => unpackReply("<!-- daybreak-usage " + JSON.stringify(data) + " -->\nAnswer");
+  for (const v of [-1, 1.1, "30", null, Number.MAX_SAFE_INTEGER + 1])
+    assert.equal(parse({plan_remaining_tokens:v}).plan, undefined);
+  assert.equal(parse({total_tokens:900, context_window:1000}).plan, undefined);
+  const report = parse({plan_remaining_tokens:42, plan_used_percent:9});
+  assert.deepEqual(report.plan, { used:9, remaining:42 });
+  assert.equal(report.usage, null);
+  const p = {1:{remaining:0, at:1000, resetsAt:5}};
+  assert.equal(left(planLimits(p, 4999)[1]), 0);
+  assert.equal(planLimits(p, 5000)[1], undefined);
+  assert.equal(left(planLimits({1:{remaining:42, at:1000}},2000)[1]), null);
+});
+
+test("a newer window supersedes a previous balance and empty reads do not hide it", () => {
+  const balance = { at: 10, remaining: 0, limited: true, windows: [] };
+  const fresh = { at: 15, limited: false, windows: [{ used: 21 }] };
+  assert.equal(left(latestPlan(fresh, balance)), 79);
+  assert.equal(left(latestPlan({...fresh, windows: []}, balance)), 0);
+  assert.equal(left(latestPlan({...fresh, at: 9}, balance)), 0);
+  assert.equal(planLimits({1:{remaining:37, at:1000, resetsAt:0}},2000)[1], undefined);
+});
+
+test("Drive can add whitespace after the usage header", () => {
+  const report = unpackReply('<!-- daybreak-usage {"plan_used_percent":37.5} -->  \t\r\nHello');
+  assert.equal(report.plan.used, 37.5);
+  assert.equal(report.answer, "Hello");
+});
+
+test("a Muse percentage probe cannot undo an explicit refusal", () => {
+  const marks = { 2: { at: 1000, until: 80000, holdUntilReset: true } };
+  const fresh = { 2: { at: 31, ...uses(97) } };
+  const modes = ["manual", "manual", "cli", "manual"];
+  assert.equal(cover(0, { modes, limits: mergeLimits(fresh, marks, 32000) }), null);
+  assert.equal(cover(0, { modes, limits: mergeLimits(fresh, marks, 80000) }), 2);
 });

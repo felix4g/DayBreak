@@ -4,7 +4,7 @@ static NSDictionary *dictOf(id x){return [x isKindOfClass:[NSDictionary class]]?
 static NSNumber *numOf(id x){return [x isKindOfClass:[NSNumber class]]?x:nil;}
 static NSDictionary *limitWindow(NSString *name,double used,NSNumber *resets){
     NSMutableDictionary *w=[NSMutableDictionary dictionary];
-    w[@"name"]=name;w[@"used"]=[NSNumber numberWithInteger:(NSInteger)(fmax(0,used)+.5)];
+    w[@"name"]=name;w[@"used"]=[NSNumber numberWithDouble:fmin(100,fmax(0,used))];
     if(resets)w[@"resetsAt"]=resets;
     return w;
 }
@@ -70,9 +70,11 @@ static void readCodexLimits(NSDictionary *result){
 }
 // Ask the installed Codex for its limits over its local protocol. The input
 // stays open until it answers, because it stops when the input closes.
+static NSString *loginID(NSInteger n){return [prefs stringForKey:key(@"login-id",n)]?:toolName(n);}
 static void refreshCodexLimits(void){
     static long last=0;long now=(long)time(NULL);
     @synchronized(stamps){if(last&&now-last<30)return;last=now;}
+    NSString *binding=loginID(3);
     NSString *cmd=findCLI(3);int fds[2];
     if(!cmd||![mode(3) isEqual:@"cli"]||pipe(fds))return;
     fcntl(fds[1],F_SETFD,FD_CLOEXEC);
@@ -94,7 +96,10 @@ static void refreshCodexLimits(void){
                 for(NSUInteger j=0;j<lines.count;j++){
                     NSDictionary *msg=dictOf(decode(bytes(lines[j])));
                     if([numOf(msg[@"id"]) integerValue]!=2)continue;
-                    readCodexLimits(dictOf(msg[@"result"]));done=YES;
+                    @synchronized(stamps){
+                        if([binding isEqual:loginID(3)])readCodexLimits(dictOf(msg[@"result"]));
+                    }
+                    done=YES;
                 }
                 if(!alive)break;
             }
@@ -104,10 +109,74 @@ static void refreshCodexLimits(void){
     }
     close(fds[1]);[files() removeItemAtPath:out error:NULL];
 }
+// Only parse labelled window percentages from "muse usage". Its output can
+// contain account details, so keep the raw text inside the native probe.
+static double museUsed(const char *line) {
+    if(!line||strstr(line,"context"))return -1;
+    const char *pct=strchr(line,'%');
+    if(!pct||strchr(pct+1,'%'))return -1;
+    const char *start=pct;
+    while(start>line&&strchr("0123456789.",start[-1]))start--;
+    if(start==pct||(start>line&&!strchr(" :\t",start[-1])))return -1;
+    char *tail=NULL;double amount=strtod(start,&tail);
+    if(tail!=pct||!isfinite(amount)||amount<0||amount>100)return -1;
+    const char *word=pct+1;
+    while(*word==' '||*word=='\t')word++;
+    if(!strncmp(word,"used",4)&&(!word[4]||strchr(" .,;\t(",word[4])))return amount;
+    if((!strncmp(word,"left",4)&&(!word[4]||strchr(" .,;\t(",word[4])))||
+       (!strncmp(word,"remaining",9)&&(!word[9]||strchr(" .,;\t(",word[9]))))return 100-amount;
+    return -1;
+}
+static void readMuseLimits(NSString *text){
+    NSMutableArray *windows=[NSMutableArray array];
+    NSArray *lines=[text.lowercaseString componentsSeparatedByString:@"\n"];
+    for(NSUInteger j=0;j<lines.count;j++){
+        const char *line=[lines[j] UTF8String];
+        double used=museUsed(line);
+        if(used<0)continue;
+        BOOL weekly=strstr(line,"weekly")||strstr(line,"7-day");
+        BOOL shortTerm=strstr(line,"5-hour")||strstr(line,"5 hour")||strstr(line,"5h ")||strstr(line,"5h:");
+        if(weekly==shortTerm)continue;
+        [windows addObject:limitWindow(weekly?@"Weekly":@"5-hour",used,nil)];
+    }
+    // A window percentage does not grant permission to resume after a refusal.
+    // Leave the original timestamp intact so repeated polls cannot extend it.
+    if([savedLimits(2)[@"limited"] boolValue])return;
+    if(windows.count)saveLimits(2,windows,NO,nil);
+    else [prefs removeObjectForKey:key(@"limits",2)];
+}
+static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err);
+static long lastMuseProbe=0;
+static BOOL museProbeOK=NO,museProbing=NO;
+static BOOL checkMuse(NSString **err){
+    long now=(long)time(NULL);
+    @synchronized(stamps){
+        if(lastMuseProbe&&now>=lastMuseProbe&&now-lastMuseProbe<30&&museProbeOK)return YES;
+        if(museProbing){*err=@"The tool took too long to reply.";return NO;}
+        museProbing=YES;
+    }
+    BOOL ok=NO;
+    NSString *binding=loginID(2);
+    @try {ok=callCLI(2,YES,@"",@"",err)!=nil;}
+    @finally {
+        @synchronized(stamps){
+            museProbing=NO;
+            if([binding isEqual:loginID(2)]){lastMuseProbe=now;museProbeOK=ok;}
+            else ok=NO;
+        }
+    }
+    return ok;
+}
 static NSDictionary *capacity(void){
     refreshCodexLimits();
     NSMutableDictionary *all=[NSMutableDictionary dictionary];
     for(NSInteger n=0;n<4;n+=3){NSDictionary *r=savedLimits(n);if(r)all[[NSString stringWithFormat:@"%ld",(long)n]]=r;}
+    if([mode(2) isEqual:@"cli"]){
+        NSString *err=nil;
+        BOOL ok=checkMuse(&err);
+        NSDictionary *r=savedLimits(2);
+        if(r&&(ok||[r[@"limited"] boolValue]))all[@"2"]=r;
+    }
     return all;
 }
 // The CLIs explain an exhausted plan only in their output.

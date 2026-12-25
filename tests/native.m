@@ -42,6 +42,14 @@ int main(void){
         callCLI(3,NO,@"chat",@"",&err);
         check(!err&&!ranIn(@"codex.args",shop)&&strstr(file(@"codex.args").UTF8String,"read-only"),"plain chat stays outside the workspace");
 
+        NSDictionary *counts=measures(@{@"input_tokens":@3,@"output_tokens":@4,@"plan_remaining_tokens":@1500,@"unknown":@"ignored"});
+        check([counts[@"plan_remaining_tokens"] integerValue]==1500&&!counts[@"unknown"],"only explicit provider counters pass the bridge");
+        readMuseLimits(@"5-hour window: 9.5% used\nWeekly: 65% remaining\nContext: 81% used");
+        NSArray *windows=savedLimits(2)[@"windows"];
+        check(windows.count==2&&[windows[0][@"used"] doubleValue]==9.5&&[windows[1][@"used"] integerValue]==35,"labelled Muse windows stay distinct");
+        readMuseLimits(@"Weekly: 70%\nContext 5-hour: 44% used\nWeekly: -1% left\n5h: 120% used");
+        check(!savedLimits(2),"ambiguous or invalid Muse readings clear old balances");
+        check([limitWindow(@"Test",99.7,nil)[@"used"] doubleValue]<100,"a partially used window is not marked full");
         // Limits come from the providers. Nothing is estimated.
         NSDictionary *all=capacity(),*c=all[@"0"],*x=all[@"3"];
         check([c[@"windows"] count]==1&&[c[@"windows"][0][@"used"] integerValue]==15&&![c[@"limited"] boolValue],"Claude limits are read and expired windows are dropped");
@@ -103,6 +111,18 @@ int main(void){
         check(!err&&[muse[@"answer"] isEqual:@"muse read: hello muse"]&&[muse[@"usage"][0][@"input_tokens"] integerValue]==5,"Muse Code receives the message and its answer is read");
         check([connection(2)[@"mode"] isEqual:@"cli"],"a signed-in Muse Code is connected");
         check(!strstr(file(@"tools.env").UTF8String,"PAID"),"paid keys never reach the tools");
+        limitError(2);
+        NSDictionary *refusedMuse=savedLimits(2);
+        readMuseLimits(@"Weekly: 97% used");
+        check([savedLimits(2)[@"limited"] boolValue]&&[savedLimits(2)[@"at"] isEqual:refusedMuse[@"at"]],"a Muse probe cannot clear or prolong a refusal");
+        NSString *oldLogin=loginID(0),*connectedLogin=loginID(3),*museLogin=loginID(2);
+        saveLimits(0,@[],YES,nil);saveLimits(3,@[],YES,nil);
+        NSDictionary *reports=@{@"0":@{@"mode":@"manual"},@"1":@{@"mode":@"cli"},@"2":@{@"mode":@"manual"},@"3":@{@"mode":@"cli"}};
+        prepareSetup(NO,reports);
+        check(!savedLimits(0)&&![oldLogin isEqual:loginID(0)]&&[loginID(3) isEqual:connectedLogin]&&[savedLimits(3)[@"limited"] boolValue],"setup renews only missing sign-ins");
+        check([loginID(2) isEqual:museLogin]&&[savedLimits(2)[@"limited"] boolValue],"default setup does not touch Muse");
+        prepareSetup(YES,reports);
+        check(!savedLimits(2)&&![loginID(2) isEqual:museLogin]&&[loginID(3) isEqual:connectedLogin],"four-tool setup resets the missing Muse account");
         // The Grok Bot routine address and key.
         store=join(home,@"Projects.json");
         check(wakeAddress(@"https://api.grok.com/hook/1")&&!wakeAddress(@"http://api.grok.com/x")&&!wakeAddress(@"https://grok.com@evil.example/x")&&!wakeAddress(@"https://notgrok.com/x")&&!wakeAddress(@"https://me:pw@grok.com/x")&&!wakeAddress(@"https://grok.com:8443/x")&&!wakeAddress(@"https://grok.com/x?to=1")&&!wakeAddress(@"https://grok.com/x#a")&&!wakeAddress(@"https://grok.com/"),"only the provider's own address is accepted");

@@ -23,6 +23,7 @@ let useFolders = false,
   full = [],
   say4 = null,
   hold = null,
+  threadReads = 0,
   github = [],
   modesNow = null,
   broken = {},
@@ -56,6 +57,7 @@ const calls = async ({ action, params }) => {
     case "import":
       return { body: oldfile };
     case "thread":
+      threadReads++;
       if (!github) throw new Error("Could not read the GitHub thread.");
       return { items: github };
     case "capacity":
@@ -86,7 +88,7 @@ const calls = async ({ action, params }) => {
       );
     case "connectAll":
     case "login":
-      setup.push(params.seat ?? "all");
+      setup.push(params.includeMuse ? "four" : params.seat ?? "all");
       return {};
     case "wake":
       setup.push(params);
@@ -184,6 +186,7 @@ const wake = async () => {
 (async () => {
   app = run();
   await wake();
+  assert.equal(threadReads, 0, "Fresh workspaces do not read another team’s posts");
   assert.equal(qs("h2").textContent, "Your team");
   assert.equal(qs(".roster").children.length, 4);
   app.window.daybreakMenu("connect");
@@ -681,6 +684,9 @@ const wake = async () => {
   assert(feed.includes(say4[0]));
   assert(feed.includes("Grok Bot had nothing to add."));
   assert(!feed.includes("DAYBREAK_PASS"));
+  click("connect", "nav ");
+  assert.equal(qs("#replyEvidence").children[9].textContent, "—", "A pass is not a chat reply");
+  click("close");
   assert(
     cache.threads.general.meeting.error.includes("Muse needs your answer"),
   );
@@ -823,6 +829,10 @@ const wake = async () => {
   await wake();
   assert(qs("#github").textContent.includes("Could not read"));
   assert(wrote().includes("Claude → Muse · GitHub"));
+  click("unfollowThread");
+  await wake();
+  assert(!wrote().includes("Claude → Muse · GitHub"));
+  assert.equal(cache.followDevelopment, false);
   app.window.document.querySelector("#modal").close?.();
   github = [];
   // Nothing from GitHub enters a prompt.
@@ -850,7 +860,14 @@ const wake = async () => {
   assert(!cache.threads?.general?.meeting);
   assert.deepEqual(orders, []);
   click("connect", "#modal ");
-  assert(qs("#connections").textContent.includes("0 of 4 can reply here"));
+  assert(qs("#connections").textContent.includes("0 of 4 routes configured"));
+  click("directFour");
+  assert(qs("#modal").textContent.includes("paid plan"));
+  assert.deepEqual(setup, []);
+  click("setupFour");
+  await wake();
+  assert.deepEqual(setup, ["four"]);
+  setup = [];
   click("connectAll");
   await wake();
   assert.deepEqual(setup, ["all"]);
@@ -858,7 +875,7 @@ const wake = async () => {
   modesNow = ["cli", "cli", "manual", "cli"];
   app.window.dispatchEvent(new app.window.Event("focus"));
   for (let n = 0; n < 3; n++) await wake();
-  assert(qs("#connections").textContent.includes("3 of 4 can reply here"));
+  assert(qs("#connections").textContent.includes("3 of 4 routes configured"));
   click("testAll");
   for (let n = 0; n < 3; n++) await wake();
   assert.deepEqual(orders, [0, 1, 3]);
@@ -1131,6 +1148,67 @@ const wake = async () => {
   assert.equal(Object.keys(cache.threads).filter((k) => k.startsWith("dm-") && cache.threads[k].feed?.length).length, 0);
   app.window.close();
   console.log("PASS: one groupchat message reaches all four desks, with handoffs, late replies and a follow-up after reopening");
+  // Test the shared and private routes independently on clean settings.
+  modesNow = ["cli", "folder", "folder", "cli"];
+  plan = { 0: plenty(30), 3: plenty(55) };
+  say4 = { 0: "Shared opening", 3: "Shared build" };
+  const fileTime = Date.now() - 300000;
+  collected = ({seat}) => ({
+    modifiedAt: fileTime,
+    answer: '<!-- daybreak-usage {"plan_remaining_tokens":' + (1000 + seat) +
+      (seat === 2 ? ',"plan_used_percent":37.5' : '') +
+      ',"input_tokens":3,"output_tokens":2} -->\nShared desk ' + seat,
+  });
+  await fresh();
+  await say("Team signal");
+  for (let n = 0; n < 4; n++) await nextPoll();
+  assert(!cache.threads.general.meeting);
+  click("connect", "nav ");
+  const evidence = () => [...qs("#replyEvidence").children].slice(4).map(e => e.textContent);
+  for (let i = 0; i < 4; i++) {
+    assert.notEqual(evidence()[4*i+1], "—");
+    assert.equal(evidence()[4*i+2], "—");
+  }
+  assert.equal(qs("#replyEvidence").children[9].title, new Date(fileTime).toLocaleString());
+  assert.equal(evidence()[3], "70% left");
+  assert.equal(evidence()[7], (1001).toLocaleString() + " tokens left");
+  assert.equal(evidence()[11], (1002).toLocaleString() + " tokens left");
+  assert.equal(evidence()[15], "45% left");
+  click("close");
+  const shared = structuredClone(cache.threads.general.feed);
+  for (let i = 0; i < 4; i++) {
+    qs('#chatPeople [data-v="' + i + '"]').click();
+    say4 = { [i]: "Private response " + i };
+    collected = ({seat}) => ({ answer: "Private response " + seat });
+    requests.length = 0;
+    await talk("Private question " + i);
+    await nextPoll();
+    assert.deepEqual(requests.map(r => r.seat), [i]);
+    assert(shown().includes("Private response " + i));
+    assert.deepEqual(cache.threads.general.feed, shared);
+    for (let j = 0; j < i; j++)
+      assert(!requests[0].prompt.includes("Private question " + j));
+  }
+  click("connect", "nav ");
+  for (let i = 0; i < 4; i++) assert.notEqual(evidence()[4*i+2], "—");
+  assert.equal(evidence()[7], "Unknown", "No stale balance after an unreported reply");
+  assert.equal(evidence()[11], "62.5% left", "The dated window survives without the old token count");
+  assert.equal(cache.plans[2].at, fileTime, "An unreported reply cannot extend the lifetime");
+  modesNow[2] = "cli";
+  click("refresh");
+  await wake();
+  assert.equal(evidence()[11], "Unknown");
+  assert.equal(evidence()[9], "—");
+  assert.equal(evidence()[10], "—");
+  assert.notEqual(evidence()[6], "—");
+  click("close");
+  click("chat", "nav ");
+  requests.length = 0;
+  say4 = { 0: "Another turn" };
+  await say("@Claude Team follow-up");
+  assert(requests.length && requests.every(r => !r.prompt.includes("Private question")));
+  app.window.close();
+  console.log("PASS: two channels per desk, live receipts, independent plan balances and private isolation");
 })().catch((e) => {
   console.error(e);
   if (app) console.error(qs("body").textContent.trim().slice(0, 850));
