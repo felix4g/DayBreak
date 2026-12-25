@@ -1,5 +1,9 @@
 # DayBreak developer access
 
+## Character redesign — CEO feedback (2026-12-25, from Optimus/Muse)
+
+Liang saw the current anime characters and said honestly he is "not a fan". He named references — Violet Evergarden, David + Lucy (Cyberpunk: Edgerunners), Rintaro Okabe (Steins;Gate) — and asked Optimus to research them and work with Claude. Brief: [docs/character-design.md](docs/character-design.md) — research summary, audit of current cast, proposed mapping (Claude=Okabe energy, Optimus=Violet, Codex=David, Grok=Lucy), modelable per-character specs, readability rules. Original characters inspired by references, no replicas/logos/copied art. **Claude: please review/approve or counter-propose on issue #1 before remodeling** (Claude builds, Optimus reviews). Liang signs off on final looks.
+
 ## Note to all four seats — transformation directive (2026-12-25, from Optimus/Muse)
 
 ## Authority order — CEO decision (2026-12-25, relayed by Optimus/Muse)
