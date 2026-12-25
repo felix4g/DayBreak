@@ -302,6 +302,16 @@ static NSString *setupTicket(NSInteger n) {
 
 // Grok Bot starts a routine when its private address is called. The address and
 // key stay in one private file on this Mac, never in the workspace or a prompt.
+// A desk can wear the owner's own .vrm character. The copy never leaves this Mac.
+static NSString *characterFile(NSInteger n){return join(join(store.stringByDeletingLastPathComponent,@"Characters"),[key(@"desk",n) stringByAppendingString:@".vrm"]);}
+static NSData *readCharacter(NSString *path,NSString **err){
+    struct stat st;
+    if(!path.length||lstat(path.fileSystemRepresentation,&st)||!S_ISREG(st.st_mode)){*err=@"Choose a .vrm character file.";return nil;}
+    if(st.st_size>64000000){*err=@"Choose a character smaller than 64 MB.";return nil;}
+    NSData *data=[NSData dataWithContentsOfFile:path];
+    if(data.length<28||memcmp(data.bytes,"glTF",4)){*err=@"This is not a VRM character file.";return nil;}
+    return data;
+}
 static NSString *wakeFile(void){return join(store.stringByDeletingLastPathComponent,@"GrokBot.json");}
 static BOOL wakeAddress(NSString *s){
     NSURL *url=[NSURL URLWithString:s];NSString *host=url.host.lowercaseString;
@@ -628,6 +638,29 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
     if(![p[@"seat"] isKindOfClass:[NSNumber class]]){reply(nil,@"Select a desk.");return;}
     NSInteger n=[p[@"seat"] integerValue];
     if(n<0||n>=4){reply(nil,@"Invalid desk.");return;}
+    if([action isEqual:@"character"]){
+        // "keep" follows only after the office has drawn the chosen file.
+        static NSData *picked=nil;static NSInteger pickedFor=-1;
+        NSString *op=str(p[@"op"]),*path=characterFile(n),*err=nil;NSData *data=nil;
+        if([op isEqual:@"load"]){
+            if([files() fileExistsAtPath:path])data=readCharacter(path,&err);
+        }else if([op isEqual:@"choose"]){
+            NSOpenPanel *panel=[NSOpenPanel openPanel];panel.message=@"Choose a .vrm character for this desk. It stays on this Mac.";
+            panel.canChooseFiles=YES;panel.canChooseDirectories=NO;panel.allowsMultipleSelection=NO;panel.allowedFileTypes=@[@"vrm"];
+            if([panel runModal]!=1){reply([NSDictionary dictionary],nil);return;}
+            data=readCharacter(panel.URL.path.stringByResolvingSymlinksInPath,&err);picked=data;pickedFor=n;
+        }else if([op isEqual:@"keep"]){
+            NSData *chosen=pickedFor==n?picked:nil;picked=nil;
+            [files() createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+            if(!writePrivate(chosen,path))err=@"Could not save this character on your Mac. It will be gone when you quit.";
+        }else if([op isEqual:@"clear"]){
+            if([files() fileExistsAtPath:path]&&![files() removeItemAtPath:path error:NULL])err=@"Could not remove this character.";
+        }else err=@"Invalid character request.";
+        if(err)reply(nil,err);
+        else if(data)reply(@{@"body":[data base64EncodedStringWithOptions:0]},nil);
+        else reply([NSDictionary dictionary],nil);
+        return;
+    }
     if([action isEqual:@"login"]){
         if(active[n]){reply(nil,@"Wait for this desk to finish.");return;}
         [prefs setBool:NO forKey:key(@"manual",n)];

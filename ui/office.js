@@ -1,7 +1,7 @@
 import { trip, step, conferenceTrip } from "./walks.js";
 import * as T from "./three.module.min.js";
 import { RoundedBoxGeometry } from "./rounded.js";
-import { person } from "./characters.js";
+import { person, headshot } from "./characters.js";
 import { hall } from "./hall.js";
 const PI = Math.PI,
   tau = 2 * PI;
@@ -1231,7 +1231,24 @@ export function studio(container, labels, choose) {
 
   resize();
   requestAnimationFrame(animate);
+  // Put another character at a desk. Without bytes, the one that ships.
+  function dress(n, bytes) {
+    const c = chars[n],
+      before = new Set(c.rig.children);
+    let next;
+    try {
+      next = person(n, c.rig, bytes);
+    } catch (e) {
+      c.rig.remove(...c.rig.children.filter((o) => !before.has(o)));
+      throw e;
+    }
+    next.stand(c.figure.up);
+    c.figure.remove();
+    c.figure = next;
+  }
   return {
+    dress,
+    headshot,
     setTime,
     zoom,
     home() {

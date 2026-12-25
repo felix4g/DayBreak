@@ -24,15 +24,25 @@ const kinds = {
 };
 const widths = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 
+function parse(part) {
+  try {
+    return JSON.parse(new TextDecoder().decode(part));
+  } catch {
+    throw Error("This character file is damaged.");
+  }
+}
 // A VRM file is a binary glTF with extra tables for bones and expressions.
 function open(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 28 || v.getUint32(0, true) !== 0x46546c67)
     throw Error("This is not a VRM character file.");
   const size = v.getUint32(12, true),
-    json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + size))),
+    json = parse(bytes.subarray(20, 20 + size)),
     data = bytes.slice(28 + size),
-    seen = new Map();
+    seen = new Map(),
+    loading = [];
+  if ((json.extensionsRequired || []).some((x) => /draco|meshopt|basisu/i.test(x)))
+    throw Error("This character is compressed in a way Daybreak cannot read. Export it as a plain .vrm file.");
   const slice = (i) => {
     const b = json.bufferViews[i],
       at = b.byteOffset || 0;
@@ -69,7 +79,7 @@ function open(bytes) {
     seen.set(i, attribute);
     return attribute;
   }
-  return { json, slice, read };
+  return { json, slice, read, loading };
 }
 
 function texture(file, index) {
@@ -80,7 +90,8 @@ function texture(file, index) {
   let text = "";
   for (let i = 0; i < bytes.length; i += 32768)
     text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
-  img.onload = () => {
+  file.loading.push(new Promise((done) => (img.onerror = img.onload = () => {
+    if (!img.width) return done();
     const most = Math.max(img.width, img.height);
     map.image = img;
     if (most > 1024) {
@@ -92,7 +103,8 @@ function texture(file, index) {
       map.image = c;
     }
     map.needsUpdate = true;
-  };
+    done();
+  })));
   img.src = "data:" + image.mimeType + ";base64," + btoa(text);
   map.flipY = false;
   map.colorSpace = T.SRGBColorSpace;
@@ -320,6 +332,8 @@ export function person(n, rig, bytes = cast[n]) {
     }
   });
   const { hips, head, leftUpperLeg, leftLowerLeg, leftFoot } = joint;
+  for (const k of ["hips", "spine", "head", ...["left", "right"].flatMap((s) => ["UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"].map((b) => s + b))])
+    if (!joint[k]) throw Error("This character is missing a bone: " + k + ".");
   const height = box.isEmpty() ? head.at.y * 1.16 : box.max.y - Math.min(0, box.min.y),
     size = tall[n] / height,
     thigh = leftUpperLeg.at.distanceTo(leftLowerLeg.at),
@@ -373,6 +387,8 @@ export function person(n, rig, bytes = cast[n]) {
   const me = {
     up: null,
     height: tall[n],
+    eyes: head.at.y * size + 0.2,
+    ready: Promise.all(file.loading),
     stand(up) {
       if (me.up === up) return;
       me.up = up;
@@ -452,4 +468,32 @@ export function person(n, rig, bytes = cast[n]) {
   me.stand(false);
   me.move({ t: 0, look: 0, nod: 0, tilt: 0 });
   return me;
+}
+
+// A small picture of a character's face for the chat
+export async function headshot(n, bytes) {
+  const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }),
+    scene = new T.Scene(),
+    rig = new T.Group(),
+    sun = new T.DirectionalLight(0xffe2b6, 2);
+  try {
+    r.setSize(128, 128, false);
+    scene.background = new T.Color(["#ffd9b8", "#c4d8fb", "#ecd0f8", "#a9ecdf"][n]);
+    sun.position.set(-4, 9, 8);
+    scene.add(rig, sun, new T.HemisphereLight(0xfff4eb, 0xe0c2b9, 1.85));
+    rig.rotation.y = 0.22;
+    const who = person(n, rig, bytes);
+    who.stand(true);
+    who.move({ t: 1, look: 0, nod: 0, tilt: 0 });
+    await who.ready;
+    const view = new T.OrthographicCamera(-0.36, 0.36, 0.36, -0.36, 0.1, 60);
+    view.position.set(0, who.eyes, 20);
+    r.render(scene, view);
+    const picture = r.domElement.toDataURL("image/png");
+    who.remove();
+    return picture;
+  } finally {
+    r.dispose();
+    r.forceContextLoss();
+  }
 }

@@ -60,6 +60,26 @@ int main(void){
         NSDictionary *read=threadPosts(bytes(@"[{\"body\":\"**Muse: PASS**\",\"created_at\":\"2026-01-01T00:00:00Z\",\"issue_url\":\"https://api.github.com/repos/x/y/issues/1\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":\"ALERT\",\"created_at\":\"2026-01-01T00:00:01Z\",\"user\":{\"login\":\"stranger\"}},{\"body\":\"**Codex: other issue**\",\"created_at\":\"2026-01-01T00:00:02Z\",\"issue_url\":\"https://api.github.com/repos/x/y/issues/11\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":null,\"user\":null}]"),200);
         check([read[@"items"] count]==1&&[read[@"items"][0][@"body"] isEqual:@"**Muse: PASS**"],"the GitHub thread keeps the owner's posts on one issue only");
         check(!threadPosts(bytes(@"{\"message\":\"limit\"}"),403)&&!threadPosts(bytes(@"{}"),200),"a refused thread request is an error");
+        // A desk's own character is kept, returned and removed. Other files are refused.
+        store=join(home,@"Projects.json");
+        [files() createDirectoryAtPath:join(home,@"Characters") withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *looks=characterFile(2);NSData *body=bytes(@"glTF rest of a character file, long enough");
+        __block NSDictionary *got=nil;__block NSString *problem=nil;
+        Reply note=^(id value,NSString *e){got=value;problem=e;};
+        DaybreakDelegate *app=[DaybreakDelegate new];
+        NSDictionary *(^ask)(NSString *)=^(NSString *op){return @{@"action":@"character",@"params":@{@"seat":@2,@"op":op}};};
+        [app handle:ask(@"load") reply:note];
+        check(!problem&&got&&!got[@"body"],"a desk without its own character says so");
+        [files() createFileAtPath:looks contents:body attributes:nil];
+        [app handle:ask(@"load") reply:note];
+        check(!problem&&[got[@"body"] isEqual:[body base64EncodedStringWithOptions:0]],"a desk's own character is read back");
+        [app handle:ask(@"keep") reply:note];
+        check(problem.length&&[files() fileExistsAtPath:looks],"nothing is saved without a chosen file");
+        [app handle:ask(@"clear") reply:note];
+        check(!problem&&![files() fileExistsAtPath:looks],"the original character can be restored");
+        [files() createFileAtPath:looks contents:bytes(@"not a character file at all, just text") attributes:nil];
+        [app handle:ask(@"load") reply:note];
+        check(problem.length&&!got,"a file that is not a character is refused");
         // Grok Build and Muse Code answer from their own formats.
         [prefs removeObjectForKey:key(@"folder",1)];
         check([mode(1) isEqual:@"cli"]&&[connection(1)[@"mode"] isEqual:@"manual"],"Grok Build without a sign-in is not shown as connected");

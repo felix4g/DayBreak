@@ -113,6 +113,7 @@ import("./office.js")
     office = studio($("#world"), pins, (n) => teamClick(n));
     syncTime();
     statuses();
+    dressAll();
   })
   .catch((e) => {
     console.error(e);
@@ -123,6 +124,25 @@ import("./office.js")
       '<p class="notice">3D view unavailable. Enable WebGL 2 or select a desk below.</p>',
     );
   });
+// Desks wearing the owner's own .vrm character, kept on this Mac only
+const own = {};
+async function dress(i, body) {
+  const bytes = body && Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  office.dress(i, bytes || undefined);
+  own[i] = !!body;
+  const css = document.documentElement.style;
+  css.removeProperty("--face" + i);
+  if (body) css.setProperty("--face" + i, 'url("' + (await office.headshot(i, bytes)) + '")');
+}
+async function dressAll() {
+  for (const i of [0, 1, 2, 3])
+    try {
+      const { body } = await post("character", { seat: i, op: "load" });
+      if (body) await dress(i, body);
+    } catch (e) {
+      tell(names([i]) + "’s own character could not be shown. " + (e?.message || e));
+    }
+}
 let ledger = Array.isArray(initial.ledger) ? initial.ledger : [];
 let checks = initial.checks || {};
 // Plan usage a folder app reported about itself. Shown until its reset time.
@@ -1574,6 +1594,8 @@ function connectionCard([name, , , job, url], i) {
     more.push(btn("instructions", "Folder setup", "flat tiny", i));
   if (kind === "cli") more.push(setup("Sign in again", "flat tiny"));
   if (on) more.push(btn("disable", "Turn off", "flat tiny", i));
+  if (office) more.push(btn("character", own[i] ? "Change character" : "Use my own character", "flat tiny", i));
+  if (own[i]) more.push(btn("originalCharacter", "Original character", "flat tiny", i));
   const about = [
     "Your own Claude account, through Claude Code.",
     kind === "folder"
@@ -3797,6 +3819,20 @@ document.addEventListener("click", async (e) => {
         break;
       case "clearWake":
         available = await post("wake", { url: "", key: "" });
+        connect();
+        break;
+      case "character": {
+        const { body } = await post("character", { seat: i, op: "choose" });
+        if (!body) break;
+        await dress(i, body);
+        connect();
+        await post("character", { seat: i, op: "keep" });
+        tell("New character at the desk. The file stays on this Mac.");
+        break;
+      }
+      case "originalCharacter":
+        await post("character", { seat: i, op: "clear" });
+        await dress(i);
         connect();
         break;
       case "testRoute":

@@ -79,6 +79,8 @@ typedef void (^Reply)(id,NSString *);
 @interface NSData : NSObject
 + (instancetype)dataWithContentsOfFile:(NSString *)file;
 + (instancetype)dataWithBytes:(const void *)bytes length:(NSUInteger)len;
+- (const void *)bytes;
+- (NSString *)base64EncodedStringWithOptions:(NSUInteger)opts;
 - (NSUInteger)length;
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)atomic;
 @end
