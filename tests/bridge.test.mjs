@@ -419,3 +419,9 @@ test("restore accepts reassigned task seats after failover", () => {
   assert.deepEqual(result.projects[0].tasks.map(deskOf), [0, 1, 2, 3, 0]);
   assert.deepEqual(result.plans, plans);
 });
+
+test("private chats are kept when a workspace is restored", () => {
+  const chat = { feed: [{ seat: -1, text: "hi" }], meeting: null };
+  const old = { projects: [], threads: { "dm-2": chat }, drafts: {} };
+  assert.equal(prepareRestore(old, {}).threads["dm-2"].feed.length, 1);
+});

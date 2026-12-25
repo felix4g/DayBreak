@@ -1260,7 +1260,7 @@ body:has(dialog[open]) {
 }
 #chatPeople {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   padding: 12px 14px 10px;
   gap: 6px;
   border-bottom: 1px solid var(--line);
@@ -1440,4 +1440,35 @@ body:has(dialog[open]) {
 .presets {
   flex-wrap: wrap;
   gap: 6px;
+}
+#chatPeople .badge {
+  position: absolute;
+  top: 3px;
+  right: 8px;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+}
+.teamIcon {
+  width: 33px;
+  height: 33px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--wash);
+}
+#mentions {
+  gap: 1px;
+}
+#mentions[hidden] {
+  display: none;
+}
+#mentions button {
+  padding: 4px 6px;
+  border-radius: 9px;
+}
+#mentions [aria-pressed="true"] {
+  background: var(--wash);
 }

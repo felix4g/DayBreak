@@ -3,6 +3,7 @@ import {
   recipients,
   seatsFor,
   agenda,
+  privateAgenda,
   transcript,
   passed,
   blocked,
@@ -135,7 +136,7 @@ const pins = people.map(([name, _, c], i) => {
   return b;
 });
 let office,
-  teamClick = (n) => profile(n);
+  teamClick = (n) => openPrivate(n);
 import("./office.js")
   .then(({ studio }) => {
     office = studio($("#world"), pins, (n) => teamClick(n));
@@ -175,10 +176,10 @@ const todayRows = () => {
 };
 function liveStatus(i) {
   if (spent(limits[i])) return ["Out of usage", "warn"];
-  if (turnOf(i)?.ticket) return ["Waiting for reply", "now"];
+  if (turnOf(i)?.ticket) return ["Waiting", "now"];
   if (inMeeting(i) || running.has("chat-" + i)) return ["Working", "busy"];
   if (project?.tasks.some((t) => deskOf(t) === i && t.ticket && !t.answer))
-    return ["Waiting for reply", "now"];
+    return ["Waiting", "now"];
   if (probing.has(i)) return ["Testing", "busy"];
   if (route(i) === "manual") return ["App handoff", ""];
   return [
@@ -882,12 +883,12 @@ function history() {
   );
 }
 function chooseProject(p) {
-  if (p !== project && chatRoom().meeting) {
+  if (p !== project && teamRoom().meeting) {
     tell("Finish or end the current team discussion first.");
     return false;
   }
   if (!$("#teamroom").hidden) openTeam(false);
-  if (running.size && p !== project) {
+  if ([...running].some((k) => !k.startsWith("chat-")) && p !== project) {
     tell("Wait for the active request to finish.");
     return false;
   }
@@ -1751,6 +1752,11 @@ async function dispatch(i) {
   const n = deskOf(t);
   // One request per desk. The next free moment picks this step up.
   if (busyDesks(p, i).includes(n) && route(n) === "cli") return;
+  if (route(n) === "cli" && deskTaken(n)) {
+    if (!automation)
+      tell(roles[n] + " is finishing a chat reply. Try again soon.");
+    return;
+  }
   if (route(n) === "manual") return;
   let again = false;
   running.add(key);
@@ -1793,6 +1799,7 @@ async function dispatch(i) {
     repaintAfter(i);
     if (again) dispatch(i);
     advance();
+    advanceAll();
   }
 }
 function advance() {
@@ -1886,16 +1893,28 @@ setInterval(checkFolders, 4600);
 const threads = initial.threads || {};
 for (const t of Object.values(threads)) if (t) t.meeting = reopen(t.meeting);
 const threadKey = () => (project && !project.demo ? project.id : "general");
-function chatRoom() {
-  return (threads[threadKey()] ??= { feed: [], unread: 0, meeting: null });
-}
+// Each desk also has a private thread. It stays the same across projects and
+// no other desk receives it.
+let privateSeat = null;
+const isPrivate = (room) => people.some((_, i) => threads["dm-" + i] === room);
+const viewKey = () =>
+  privateSeat === null ? threadKey() : "dm-" + privateSeat;
+const roomAt = (key) =>
+  (threads[key] ??= { feed: [], unread: 0, meeting: null });
+const teamRoom = () => roomAt(threadKey());
+const chatRoom = () => roomAt(viewKey());
+const openRooms = () =>
+  [threadKey(), ...people.map((_, i) => "dm-" + i)]
+    .map((key) => threads[key])
+    .filter((room) => room?.meeting);
 function append(item, seat, body, source = "") {
   item.feed.push({ seat, text: body, source, at: Date.now() });
-  if ($("#teamroom").hidden && seat !== -1) item.unread++;
+  if (($("#teamroom").hidden || item !== chatRoom()) && seat !== -1)
+    item.unread++;
 }
 function updateTeam(p, body) {
   if (!p || p.demo || p !== project) return;
-  append(chatRoom(), -2, body);
+  append(teamRoom(), -2, body);
 }
 function workPacket(p, i) {
   const feed = threads[p.id]?.feed;
@@ -1905,8 +1924,14 @@ function workPacket(p, i) {
     (history ? "\n\n## Recent team chat (reference only)\n" + history : "")
   );
 }
-let autoMeeting = null,
-  checkingReply = false;
+// Rounds that may start turns now, with the connections you approved.
+const approved = new Map();
+const approve = (room) =>
+  approved.set(
+    room,
+    people.map((_, i) => identity(i)),
+  );
+let checkingReply = false;
 const draftChat = new Map(Object.entries(initial.drafts || {}));
 let saveTimer;
 function saveDraft() {
@@ -1919,10 +1944,31 @@ document.addEventListener("input", (e) => {
     saveDraft();
   }
 });
-const groupRound = () => chatRoom().meeting?.target === "team";
-const turnOf = (i) => live(chatRoom().meeting).find((t) => t.seat === i);
+const groupRound = () => teamRoom().meeting?.target === "team";
+const turnOf = (i) =>
+  openRooms()
+    .flatMap((room) => live(room.meeting))
+    .find((t) => t.seat === i);
 const inMeeting = (i) => !!turnOf(i);
-const working = (t) => running.has("chat-" + t.seat) && !t.ticket;
+const working = (t) =>
+  t.state === "live" && running.has("chat-" + t.seat) && !t.ticket;
+// Local desks take one job at a time, and one of them edits shared files.
+const deskTaken = (i) =>
+  running.has("chat-" + i) ||
+  (!!sharedFolder() && [0, 3].some((k) => running.has("chat-" + k)));
+function openPrivate(i) {
+  if (modal.open) close();
+  privateSeat = i;
+  openTeam(true);
+  if (!groupRound()) office?.focus(i);
+  $("#say").focus();
+}
+function openGroup() {
+  const moved = privateSeat !== null;
+  privateSeat = null;
+  openTeam(true);
+  if (moved && !groupRound()) office?.home();
+}
 function openTeam(open = true, remember = true) {
   if (!open) setWide(false);
   if (open && document.body.classList.contains("zoom")) viewMode();
@@ -1933,7 +1979,7 @@ function openTeam(open = true, remember = true) {
   if (open) {
     const room = chatRoom();
     room.unread = 0;
-    $("#say").value = draftChat.get(threadKey()) || "";
+    $("#say").value = draftChat.get(viewKey()) || "";
     $("#audience").value = "team";
     chatHint();
   }
@@ -1959,6 +2005,7 @@ const addressed = (target) =>
         .map((i) => roles[i])
         .join(" → ");
 function chatHint() {
+  if (privateSeat !== null) return privateHint();
   const target = chatTarget(),
     busy = !!chatRoom().meeting;
   const text = !target
@@ -1978,12 +2025,35 @@ function chatHint() {
   btn.title = busy ? "Send now (⌘ Return)" : "Review message (⌘ Return)";
   if (btn.lastChild)
     btn.lastChild.textContent = busy ? "Send" : "Review & send";
-  $all("#chatPeople button").forEach((b, i) =>
+  $all("#mentions button").forEach((b) =>
     b.setAttribute(
       "aria-pressed",
-      String(!!target && target !== "team" && seatsFor(target).includes(i)),
+      String(
+        b.dataset.v === "team"
+          ? target === "team"
+          : !!target &&
+              target !== "team" &&
+              seatsFor(target).includes(Number(b.dataset.v)),
+      ),
     ),
   );
+}
+function privateHint() {
+  const i = privateSeat,
+    m = chatRoom().meeting;
+  $("#workRow").hidden = !!m || !sharedFolder();
+  $("#workName").textContent = sharedFolder()?.name || "";
+  $("#chatHint").textContent =
+    "Only " +
+    roles[i] +
+    " gets this · " +
+    (route(i) === "manual"
+      ? "not connected, so you pass it on yourself"
+      : modeLabel(i) + (leftText(i) ? " · " + leftText(i) : ""));
+  const send = $("[data-action=sendChat]");
+  send.disabled = false;
+  send.title = "Send (⌘ Return)";
+  send.lastChild.textContent = "Send";
 }
 function mention(value) {
   const say = $("#say");
@@ -2011,7 +2081,7 @@ function mention(value) {
   say.dispatchEvent(new Event("input"));
 }
 $("#say").addEventListener("input", () => {
-  draftChat.set(threadKey(), $("#say").value);
+  draftChat.set(viewKey(), $("#say").value);
   chatHint();
   saveDraft();
 });
@@ -2038,14 +2108,14 @@ function skipTurn(id) {
   m.error = "";
   settleRound(room);
   chatChanged();
-  if (room.meeting && autoMeeting) advanceChat();
+  advanceChat(room);
 }
 function settleRound(room) {
   const m = room.meeting;
   if (!m || !finished(m) || m.asks !== undefined) return;
   room.meeting = null;
-  autoMeeting = null;
-  tell("Team discussion complete.");
+  approved.delete(room);
+  if (!isPrivate(room)) tell("Team discussion complete.");
 }
 // In-thread approval loop: peer review verdict + founder decision, without
 // leaving the groupchat. The builder never reviews its own work.
@@ -2053,7 +2123,7 @@ function renderApproval() {
   const bar = $("#approvalBar");
   if (!bar) return;
   const p = project;
-  if (!p || p.demo || !p.tasks[3].answer) {
+  if (privateSeat !== null || !p || p.demo || !p.tasks[3].answer) {
     bar.hidden = true;
     bar.innerHTML = "";
     return;
@@ -2098,13 +2168,36 @@ function renderApproval() {
 function renderChat() {
   const room = chatRoom(),
     m = room.meeting;
-  $("#unread").hidden = !room.unread;
-  $("#unread").textContent = String(room.unread || "");
+  const unread = [threadKey(), ...people.map((_, i) => "dm-" + i)].reduce(
+    (n, key) => n + (threads[key]?.unread || 0),
+    0,
+  );
+  $("#unread").hidden = !unread;
+  $("#unread").textContent = String(unread || "");
   if ($("#teamroom").hidden) return;
-  $("#topic").textContent =
-    threadKey() === "general" ? "General · All four desks" : label(project);
+  const alone = privateSeat !== null;
+  $("#teamroom h2").textContent = alone ? roles[privateSeat] : "Groupchat";
+  $("#topic").textContent = alone
+    ? "Private chat"
+    : threadKey() === "general"
+      ? "General · All four desks"
+      : label(project);
+  $("#deskInfo").hidden = !alone;
+  $("#deskInfo").dataset.v = privateSeat ?? "";
+  $("#mentions").hidden = alone;
+  $("[data-action=direction]").hidden = alone;
+  $("#say").placeholder = alone
+    ? "Message " + roles[privateSeat] + "…"
+    : "Message everyone or start with @Claude…";
+  const badge = (n) => (n ? '<b class="badge">' + n + "</b>" : "");
   const rows = todayRows();
-  $("#chatPeople").innerHTML = people
+  const team =
+    '<button data-action="chat" aria-pressed="' +
+    !alone +
+    '" title="Message all four" class="seatCard"><i class="teamIcon" data-lucide="messages-square"></i><span>Team</span><small class="seatStatus">All four</small>' +
+    badge(teamRoom().unread) +
+    "</button>";
+  const cards = people
     .map(([name], i) => {
       const [status, cls] = liveStatus(i);
       const usage =
@@ -2112,9 +2205,11 @@ function renderChat() {
           ? number(rows[i].total) + " tokens"
           : "Usage unknown";
       return (
-        '<button data-action="mention" data-v="' +
+        '<button data-action="person" data-v="' +
         i +
-        '" title="Mention ' +
+        '" aria-pressed="' +
+        (privateSeat === i) +
+        '" title="Private chat with ' +
         name +
         " · " +
         esc(modeLabel(i)) +
@@ -2135,10 +2230,12 @@ function renderChat() {
         (spent(limits[i])
           ? ""
           : "<small>" + esc(leftText(i) || usage) + "</small>") +
+        badge(threads["dm-" + i]?.unread) +
         "</button>"
       );
     })
     .join("");
+  $("#chatPeople").innerHTML = team + cards;
   renderApproval();
   chatHint();
   const log = $("#messages"),
@@ -2173,7 +2270,7 @@ function renderChat() {
             esc(msg.source) +
             "</small>" +
             '<div class="row">' +
-            (!founder
+            (!founder && !alone
               ? btn(
                   "mention",
                   "@" + roles[msg.seat].split(" ")[0],
@@ -2187,7 +2284,14 @@ function renderChat() {
           );
         })
         .join("")
-    : '<div class="empty-chat"><h3>One window, four teammates</h3><p class="detail">Claude, Grok Bot, Muse and Codex — one groupchat, no app switching. Talk to everyone, tap names to choose who replies, or start a New direction (animation, game, website, anything). Each speaker sees the recent conversation, approves teammates\' work, and a free seat takes over if one runs out of usage.</p>' +
+    : '<div class="empty-chat">' +
+      (alone
+        ? "<h3>Just you and " +
+          roles[privateSeat] +
+          '</h3><p class="detail">No other desk receives these messages. ' +
+          roles[privateSeat] +
+          " can still read recent groupchat messages, so you can pick up where the team left off.</p>"
+        : '<h3>One window, four teammates</h3><p class="detail">Message everyone here, or click a teammate to talk privately. Start a New direction for a game, website, animation or anything else.</p>') +
       btn("connect", "Check connections", "secondary tiny", "", "cable") +
       "</div>";
   $("#round").hidden = !m;
@@ -2198,18 +2302,21 @@ function renderChat() {
       now.map(turnRow).join("") +
       (m.error ? "<small>" + esc(m.error) + "</small>" : "") +
       '<div class="actions">' +
-      (!autoMeeting && queued(m).length && m.asks === undefined
+      (!approved.has(room) && queued(m).length && m.asks === undefined
         ? btn("resumeChat", "Continue", "primary tiny")
         : "") +
-      (autoMeeting && busy && queued(m).length
+      (!alone && approved.has(room) && busy && queued(m).length
         ? btn("pauseChat", "Pause after reply", "flat tiny")
         : "") +
-      btn("stopChat", "End round", "flat tiny") +
-      "<small>" +
-      m.turns.filter((t) => t.state === "done").length +
-      " of " +
-      m.turns.length +
-      " done</small></div>";
+      btn("stopChat", alone ? "Cancel" : "End round", "flat tiny") +
+      (alone
+        ? ""
+        : "<small>" +
+          m.turns.filter((t) => t.state === "done").length +
+          " of " +
+          m.turns.length +
+          " done</small>") +
+      "</div>";
   }
   if (atEnd) log.scrollTop = log.scrollHeight;
   icons();
@@ -2217,11 +2324,14 @@ function renderChat() {
 // One line per desk that is working, waiting or up next.
 function turnRow(t) {
   const manual = route(t.seat) === "manual",
-    to = cover(t.seat, {
-      modes: modes(),
-      limits,
-      busy: live(chatRoom().meeting).map((o) => o.seat),
-    });
+    to =
+      privateSeat !== null
+        ? null
+        : cover(t.seat, {
+            modes: modes(),
+            limits,
+            busy: live(chatRoom().meeting).map((o) => o.seat),
+          });
   return (
     '<div class="turn"><div class="between"><strong>' +
     roles[t.seat] +
@@ -2233,7 +2343,9 @@ function turnRow(t) {
           ? "Working"
           : manual
             ? "App handoff"
-            : "Up next",
+            : deskTaken(t.seat)
+              ? "Finishing other work"
+              : "Up next",
       working(t) ? "busy" : "now",
     ) +
     "</div>" +
@@ -2259,6 +2371,34 @@ function turnRow(t) {
     "</div>"
   );
 }
+// A private message goes straight to that desk. You already chose who gets it.
+function speakPrivate(resume) {
+  const room = chatRoom(),
+    seat = privateSeat,
+    topic = $("#say").value.trim();
+  if (!resume) {
+    if (!topic) return $("#say").focus();
+    append(room, -1, topic);
+    $("#say").value = "";
+    draftChat.delete(viewKey());
+    if (room.meeting) interrupt(room.meeting, [seat]);
+    else
+      room.meeting = startRound({
+        target: String(seat),
+        topic,
+        seats: [seat],
+        work: $("#workMode").checked ? sharedFolder()?.id || "" : "",
+      });
+  }
+  const m = room.meeting;
+  if (!m) return;
+  if (m.work) m.work = sharedFolder()?.id || "";
+  m.error = "";
+  approve(room);
+  chatChanged();
+  $("#messages").scrollTop = $("#messages").scrollHeight;
+  advanceChat(room);
+}
 // During a round or a project run, a message goes straight to the thread.
 function speakNow() {
   const room = chatRoom(),
@@ -2269,7 +2409,7 @@ function speakNow() {
   const named = target !== "team";
   append(room, -1, topic, named ? "To " + addressed(target) : "Everyone");
   $("#say").value = "";
-  draftChat.delete(threadKey());
+  draftChat.delete(viewKey());
   $("#audience").value = "team";
   if (!m) {
     chatChanged();
@@ -2279,12 +2419,12 @@ function speakNow() {
   const asked = m.asks !== undefined;
   const everyone = /^@(all|team)\b/i.test(topic);
   interrupt(m, named ? seatsFor(target) : everyone ? [0, 1, 2, 3] : null);
-  if (asked || live(m).length === 0)
-    autoMeeting ??= { room, connections: people.map((_, i) => identity(i)) };
+  if ((asked || live(m).length === 0) && !approved.has(room)) approve(room);
   chatChanged();
-  advanceChat();
+  advanceChat(room);
 }
 function reviewChat(resume = false) {
+  if (privateSeat !== null) return speakPrivate(resume);
   const m = chatRoom().meeting;
   if (!resume && !$("#say").value.trim()) return $("#say").focus();
   const inProject =
@@ -2295,7 +2435,7 @@ function reviewChat(resume = false) {
   if (
     samplePlaying ||
     automation ||
-    running.size ||
+    [...running].some((k) => !k.startsWith("chat-")) ||
     probing.size ||
     (!project?.demo && project?.tasks.some((t) => t.ticket))
   )
@@ -2362,16 +2502,16 @@ function beginChat(resume) {
       target === "team" ? "All four desks" : "To " + addressed(target),
     );
     $("#say").value = "";
-    draftChat.delete(threadKey());
+    draftChat.delete(viewKey());
     $("#audience").value = "team";
   }
   if (!room.meeting) return;
   // Resuming was reviewed against the workspace that is selected now.
   if (room.meeting.work) room.meeting.work = sharedFolder()?.id || "";
   room.meeting.error = "";
-  autoMeeting = { room, connections: people.map((_, i) => identity(i)) };
+  approve(room);
   close();
-  advanceChat();
+  advanceChat(room);
 }
 function chatChanged() {
   persist();
@@ -2381,12 +2521,7 @@ function chatChanged() {
   if ($("#usage")) usageView($("#usage").dataset.scope);
 }
 function acceptChat(room, m, turn, answer, mode, usage) {
-  if (
-    !answer?.trim() ||
-    room.meeting !== m ||
-    room !== chatRoom() ||
-    turn.state === "done"
-  )
+  if (!answer?.trim() || room.meeting !== m || turn.state === "done")
     return false;
   const i = turn.seat,
     source =
@@ -2397,7 +2532,14 @@ function acceptChat(room, m, turn, answer, mode, usage) {
           : modeLabel(i);
   if (passed(answer)) append(room, -2, roles[i] + " had nothing to add.");
   else append(room, i, answer.trim(), source);
-  logReply(i, source, mode, usage, "Team chat", threadKey());
+  logReply(
+    i,
+    source,
+    mode,
+    usage,
+    isPrivate(room) ? "Private chat" : "Team chat",
+    threadKey(),
+  );
   if (mode !== "manual" && currentCheck(i)?.state !== "waiting")
     checks[i] = {
       connection: identity(i),
@@ -2405,14 +2547,18 @@ function acceptChat(room, m, turn, answer, mode, usage) {
       note:
         mode === "folder"
           ? "Folder reply received. Sender identity is unverified."
-          : "Team chat reply received.",
+          : "Chat reply received.",
       at: Date.now(),
     };
   finishTurn(turn);
+  if (isPrivate(room)) {
+    settleRound(room);
+    return true;
+  }
   if (blocked(answer)) {
     m.asks = i;
     m.error = roles[i] + " needs your answer. Reply below.";
-    autoMeeting = null;
+    approved.delete(room);
   } else {
     const joined = invite(
       m,
@@ -2445,17 +2591,28 @@ function coverTurn(room, turn, reason, to) {
   return true;
 }
 // Start every turn that can run now. Replies call this again.
-async function advanceChat() {
-  const room = chatRoom(),
-    m = room.meeting;
-  if (!m || !autoMeeting || autoMeeting.room !== room) return chatChanged();
+async function advanceChat(room) {
+  const m = room.meeting,
+    connections = approved.get(room),
+    alone = isPrivate(room);
+  if (!m || !connections) return chatChanged();
   const stop = (message) => {
     m.error = message;
-    autoMeeting = null;
+    approved.delete(room);
     chatChanged();
   };
   if (m.work && sharedFolder()?.id !== m.work)
     return stop("The shared workspace changed. Review the remaining desks.");
+  // Private messages never move to another desk.
+  if (alone && queued(m).some((t) => spent(limits[t.seat]))) {
+    const i = queued(m)[0].seat;
+    return stop(
+      roles[i] +
+        " is out of plan usage" +
+        resetText(limits[i].resetsAt) +
+        ". Your message is kept. Continue later, or ask the team.",
+    );
+  }
   for (const turn of queued(m))
     if (
       spent(limits[turn.seat]) &&
@@ -2464,22 +2621,40 @@ async function advanceChat() {
       return stop(
         "Every connected desk is out of plan usage. Continue after a reset.",
       );
-  const busy = people.map((_, i) => i).filter((i) => running.has("chat-" + i));
+  const busy = people
+    .map((_, i) => i)
+    .filter(
+      (i) =>
+        running.has("chat-" + i) ||
+        project?.tasks.some(
+          (t, k) => running.has(project.id + k) && deskOf(t) === i,
+        ),
+    );
   const ready = startable(m, busy);
-  if (ready.some((t) => autoMeeting.connections[t.seat] !== identity(t.seat)))
+  if (ready.some((t) => connections[t.seat] !== identity(t.seat)))
     return stop("Connection changed. Review the remaining desks.");
   for (const turn of ready) {
-    turn.prompt = agenda(
-      project,
-      room.feed,
-      m,
-      turn,
-      m.work && sharedFolder().name,
-    );
+    turn.prompt = promptFor(room, turn);
     turn.state = "live";
   }
   chatChanged();
   await Promise.all(ready.map((turn) => runTurn(room, m, turn)));
+}
+function promptFor(room, turn) {
+  const m = room.meeting,
+    folder = m.work && sharedFolder()?.name;
+  return isPrivate(room)
+    ? privateAgenda(project, room.feed, teamRoom().feed, turn.seat, folder)
+    : agenda(project, room.feed, m, turn, folder);
+}
+// A desk that finishes may be needed in another chat or project step.
+async function advanceAll() {
+  if (automation && automation === project?.id) advance();
+  await Promise.all(
+    openRooms()
+      .filter((room) => approved.has(room))
+      .map(advanceChat),
+  );
 }
 async function runTurn(room, m, turn) {
   const seat = turn.seat,
@@ -2513,21 +2688,21 @@ async function runTurn(room, m, turn) {
     if (limited(e)) markSpent(seat);
     else {
       m.error = roles[seat] + ": " + (e.message || "Check this connection.");
-      autoMeeting = null;
+      approved.delete(room);
     }
   } finally {
     running.delete(key);
     chatChanged();
   }
-  if (room.meeting === m && autoMeeting) await advanceChat();
+  await advanceAll();
 }
 async function collectChat() {
-  const room = chatRoom(),
-    m = room.meeting;
-  if (!m || checkingReply) return;
+  if (checkingReply) return;
   checkingReply = true;
   try {
-    for (const turn of live(m)) await collectTurn(room, m, turn);
+    for (const room of openRooms())
+      for (const turn of live(room.meeting))
+        await collectTurn(room, room.meeting, turn);
   } finally {
     checkingReply = false;
   }
@@ -2537,8 +2712,7 @@ async function collectTurn(room, m, turn) {
   if (!ticket || route(seat) !== "folder") return;
   if (available[seat].binding !== binding) return;
   // The founder may skip this speaker during the check.
-  const current = () =>
-    turn.ticket === ticket && room.meeting === m && room === chatRoom();
+  const current = () => turn.ticket === ticket && room.meeting === m;
   try {
     const r = await post("collect", { seat, ticket, binding });
     if (!r.answer || !current()) return;
@@ -2546,18 +2720,18 @@ async function collectTurn(room, m, turn) {
     if (usageOut(reply.answer)) {
       markSpent(seat);
       requeue(turn);
-      if (!autoMeeting)
+      if (!approved.has(room))
         m.error = roles[seat] + " is out of plan usage. Continue to hand over.";
       chatChanged();
-      await advanceChat();
+      await advanceChat(room);
     } else if (acceptChat(room, m, turn, reply.answer, "folder", reply.usage)) {
-      if ($("#chatReply") && !$("#chatReply").value) close();
-      await advanceChat();
+      if ($("#chatReply")?._round === m && !$("#chatReply").value) close();
+      await advanceChat(room);
     }
   } catch {
     if (!current()) return;
     m.error = "Check access to this folder.";
-    autoMeeting = null;
+    approved.delete(room);
     chatChanged();
   }
 }
@@ -2568,9 +2742,7 @@ function manualChat(id) {
     turn = findTurn(id),
     i = turn?.seat;
   if (!turn || working(turn)) return;
-  const prompt =
-    turn.prompt ||
-    agenda(project, room.feed, m, turn, m.work && sharedFolder()?.name);
+  const prompt = turn.prompt || promptFor(room, turn);
   const url =
     i === 1
       ? "grokbot://app/v1/prompt?text=" +
@@ -2592,7 +2764,12 @@ function manualChat(id) {
       '">Open ' +
       roles[i] +
       '</a></div><label>Paste the reply<textarea rows="5" id="chatReply" maxlength="64000"></textarea></label>' +
-      btn("replyChat", "Share reply with the team", "primary", id),
+      btn(
+        "replyChat",
+        privateSeat === null ? "Share reply with the team" : "Add reply",
+        "primary",
+        id,
+      ),
   );
   $("#chatReply")._round = m;
 }
@@ -2646,7 +2823,7 @@ document.addEventListener("click", async (e) => {
   let p = project;
   try {
     if (
-      chatRoom().meeting &&
+      teamRoom().meeting &&
       [
         "assign",
         "example",
@@ -2725,14 +2902,14 @@ document.addEventListener("click", async (e) => {
           break;
         }
         close();
-        openTeam(true);
+        openGroup();
         $("#say").value = text;
         $("#say").dispatchEvent(new Event("input"));
         reviewChat();
         break;
       }
       case "chat":
-        openTeam(true);
+        openGroup();
         break;
       case "exitChat":
         openTeam(false);
@@ -2765,17 +2942,23 @@ document.addEventListener("click", async (e) => {
           break;
         }
         close();
-        advanceChat();
+        advanceChat(chatRoom());
         break;
       }
       case "stopChat":
-        autoMeeting = null;
+        approved.delete(chatRoom());
         chatRoom().meeting = null;
-        append(chatRoom(), -2, "The founder ended the discussion.");
+        append(
+          chatRoom(),
+          -2,
+          privateSeat === null
+            ? "The founder ended the discussion."
+            : "Canceled. A request already sent can still run.",
+        );
         chatChanged();
         break;
       case "pauseChat":
-        autoMeeting = null;
+        approved.delete(chatRoom());
         renderChat();
         break;
       case "resumeChat":
@@ -2816,8 +2999,10 @@ document.addEventListener("click", async (e) => {
       case "close":
         close();
         break;
-      case "profile":
       case "person":
+        openPrivate(i);
+        break;
+      case "profile":
         profile(i);
         break;
       case "focus":
@@ -2950,7 +3135,7 @@ document.addEventListener("click", async (e) => {
           await post("workspace", { op: v });
           break;
         }
-        if (automation || running.size || probing.size || chatRoom().meeting) {
+        if (automation || running.size || probing.size || openRooms().length) {
           tell("Finish active work before changing the shared workspace.");
           break;
         }
@@ -2963,7 +3148,7 @@ document.addEventListener("click", async (e) => {
           automation ||
           running.size ||
           probing.size ||
-          chatRoom().meeting ||
+          openRooms().length ||
           projects.some((q) => q.tasks.some((t) => t.ticket))
         ) {
           tell(
@@ -3097,7 +3282,7 @@ window.daybreakMenu = (choice) => {
     if (chooseProject(null)) $("#brief").focus();
   }
   if (choice === "chat") {
-    openTeam(true);
+    openGroup();
     $("#say").focus();
   }
   if (choice === "connect") connect();

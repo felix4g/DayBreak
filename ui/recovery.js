@@ -10,7 +10,7 @@ export function prepareRestore(snapshot, current) {
     invalid();
   const next = JSON.parse(JSON.stringify(snapshot));
   settleDesks(next.projects);
-  const ids = new Set(["general"]);
+  const ids = new Set(["general", "dm-0", "dm-1", "dm-2", "dm-3"]);
   for (const p of next.projects) {
     if (
       typeof p?.id !== "string" ||

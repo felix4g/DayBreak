@@ -21,7 +21,8 @@ let useFolders = false,
   requests = [],
   plan = {},
   full = [],
-  say4 = null;
+  say4 = null,
+  hold = null;
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -53,22 +54,27 @@ const calls = async ({ action, params }) => {
       return structuredClone(plan);
     case "workspace":
       team =
-        params.op === "choose" ? { id: "w" + requests.length, name: "Shop" } : null;
+        params.op === "choose"
+          ? { id: "w" + requests.length, name: "Shop" }
+          : null;
       return calls({ action: "status", params: {} });
     case "status":
-      return Object.assign(["cli", "manual", "manual", "cli"].map((mode, i) => ({
-        mode:
-          mode === "cli"
-            ? mode
-            : useFolders
-              ? "folder"
-              : testReply
-                ? "api"
-                : "manual",
-        label: "Test " + i,
-        binding: "folder" + i,
-        folder: "Team " + i,
-      })), { workspace: team || {} });
+      return Object.assign(
+        ["cli", "manual", "manual", "cli"].map((mode, i) => ({
+          mode:
+            mode === "cli"
+              ? mode
+              : useFolders
+                ? "folder"
+                : testReply
+                  ? "api"
+                  : "manual",
+          label: "Test " + i,
+          binding: "folder" + i,
+          folder: "Team " + i,
+        })),
+        { workspace: team || {} },
+      );
     case "collect":
       assert.equal(params.binding, "folder" + params.seat);
       assert.equal(params.ticket, "ticket" + params.seat);
@@ -82,6 +88,7 @@ const calls = async ({ action, params }) => {
       if (full.includes(params.seat))
         throw new Error("Limit reached. No plan usage left.");
       prompts.push(params.prompt);
+      if (hold?.[params.seat]) await hold[params.seat];
       if (params.mode === "folder") {
         assert.equal(params.binding, "folder" + params.seat);
         return { ticket: "ticket" + params.seat };
@@ -348,7 +355,7 @@ const wake = async () => {
   replySeat = 0;
   app.window.daybreakMenu("chat");
   qs("#say").value = "Test request";
-  for (let i of [1, 3]) qs('#chatPeople [data-v="' + i + '"]').click();
+  for (let i of [1, 3]) qs('#mentions [data-v="' + i + '"]').click();
   assert.equal(qs("#say").value, "@Grok @Codex Test request");
   click("sendChat");
   click("confirmChat");
@@ -478,7 +485,9 @@ const wake = async () => {
   click("close");
   assert(!qs("#workRow").hidden);
   requests = [];
-  assert((await say("@all Build a shop page")).includes("create, change and delete"));
+  assert(
+    (await say("@all Build a shop page")).includes("create, change and delete"),
+  );
   assert.deepEqual(
     requests.map((r) => [r.seat, r.access, r.workspace]),
     [
@@ -549,7 +558,11 @@ const wake = async () => {
   await wake();
   assert.deepEqual(orders, [3, 0]);
   assert(requests[1].prompt.includes("taking this turn over from Codex"));
-  assert(qs("#messages").textContent.includes("Claude takes over this turn from Codex"));
+  assert(
+    qs("#messages").textContent.includes(
+      "Claude takes over this turn from Codex",
+    ),
+  );
   assert(!cache.threads.general.meeting);
   assert(qs("#chatPeople").textContent.includes("Out of usage"));
   assert(qs("#chatPeople").textContent.includes("80% left"));
@@ -580,7 +593,9 @@ const wake = async () => {
   for (let n = 0; n < 4; n++) await wake();
   assert.deepEqual([...orders].sort(), [0, 1, 2, 3]);
   assert(cache.threads.general.meeting.error.includes("Every connected desk"));
-  console.log("PASS: visible takeover, balanced building and independent review");
+  console.log(
+    "PASS: visible takeover, balanced building and independent review",
+  );
   app.window.close();
   // Desks pass, keep work that mentions limits, and stop when they need you.
   full = [];
@@ -598,7 +613,9 @@ const wake = async () => {
   assert(feed.includes(say4[0]));
   assert(feed.includes("Grok Bot had nothing to add."));
   assert(!feed.includes("DAYBREAK_PASS"));
-  assert(cache.threads.general.meeting.error.includes("Muse needs your answer"));
+  assert(
+    cache.threads.general.meeting.error.includes("Muse needs your answer"),
+  );
   assert(requests[0].prompt.includes("Do not echo, pad or agree"));
   // Answering needs no second review. Muse replies, then the round goes on.
   say4 = { 2: "Using the sun logo. @Claude please check the page." };
@@ -610,9 +627,7 @@ const wake = async () => {
   assert.deepEqual([...orders].slice(3).sort(), [0, 2, 3]);
   assert(requests.at(-1).prompt.includes("Founder: The sun logo"));
   assert(!thread().meeting);
-  assert(
-    thread().feed.some((m) => m.text === "Muse asked Claude to join."),
-  );
+  assert(thread().feed.some((m) => m.text === "Muse asked Claude to join."));
   // One brief can be discussed or assigned from the groupchat.
   say4 = null;
   click("direction");
@@ -621,7 +636,73 @@ const wake = async () => {
   click("assignPlan");
   assert(cache.projects[0].brief.startsWith("New direction: game"));
   assert(qs("#modal").textContent.includes("Run team"));
-  console.log("PASS: desks pass, ask, bring in teammates and take answers mid-round");
+  console.log(
+    "PASS: desks pass, ask, bring in teammates and take answers mid-round",
+  );
+  app.window.close();
+  // A desk or character opens a private chat in the same panel.
+  plan = {};
+  await fresh();
+  let release;
+  hold = { 3: new Promise((resolve) => (release = resolve)) };
+  const talk = async (text) => {
+    qs("#say").value = text;
+    qs("#say").dispatchEvent(new app.window.Event("input"));
+    click("sendChat");
+    for (let n = 0; n < 3; n++) await wake();
+  };
+  await talk("@Codex Fix the page");
+  click("confirmChat");
+  await wake();
+  assert.deepEqual(orders, [3]);
+  qs('.pin[data-v="2"]').click();
+  assert.equal(qs("#teamroom h2").textContent, "Muse");
+  assert(qs("#mentions").hidden);
+  await talk("Secret plan: a purple logo. @Codex stays out");
+  // No review step, and the team round keeps running.
+  assert(!qs("#modal").open);
+  assert.deepEqual(orders, [3, 2]);
+  assert(requests[1].prompt.includes("Private chat in Daybreak. You are Muse"));
+  assert(requests[1].prompt.includes("Founder: @Codex Fix the page"));
+  assert.equal(cache.threads["dm-2"].feed.length, 2);
+  assert(cache.threads.general.meeting);
+  // Codex is busy with the team, so its private message waits.
+  qs('#chatPeople [data-v="3"]').click();
+  await talk("One question");
+  assert.deepEqual(orders, [3, 2]);
+  assert(qs("#round").textContent.includes("Finishing other work"));
+  release();
+  hold = null;
+  for (let n = 0; n < 5; n++) await wake();
+  assert.deepEqual(orders, [3, 2, 3]);
+  assert(!cache.threads.general.meeting);
+  assert(!cache.threads["dm-3"].meeting);
+  assert.equal(cache.threads.general.unread, 1);
+  assert(qs('#chatPeople [data-action="chat"] .badge'));
+  // Nothing private reaches another desk.
+  click("chat", "#chatPeople ");
+  await say("@Claude @Grok Next step?");
+  for (let n = 0; n < 4; n++) await wake();
+  for (const q of requests.filter((q) => q.seat !== 2))
+    assert(!q.prompt.includes("purple logo"));
+  // A desk without usage keeps the message. No other desk takes it.
+  full = [0];
+  const sent = orders.length;
+  qs('#chatPeople [data-v="0"]').click();
+  await talk("Only for you");
+  assert.deepEqual(orders.slice(sent), [0]);
+  assert(cache.threads["dm-0"].meeting.error.includes("out of plan usage"));
+  assert(!qs('[data-action="coverChat"]'));
+  // Private chats survive a restart.
+  app.window.close();
+  full = [];
+  app = run();
+  await wake();
+  qs('.person[data-v="2"], .pin[data-v="2"]').click();
+  assert(qs("#messages").textContent.includes("purple logo"));
+  click("profile");
+  assert(qs("#modal").textContent.includes("Creative director"));
+  console.log("PASS: private chats stay private and run beside the team");
   app.window.close();
 })().catch((e) => {
   console.error(e);
