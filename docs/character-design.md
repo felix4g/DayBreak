@@ -254,7 +254,11 @@ color each; faces distinct per character (see below).
   never committed). The specs above are the modelable source of truth —
   model from them, not from v1/v2 images.
 
-## Blender modeling notes (`art/characters.py`)
+> **Update, 2026-12-25:** the Blender pipeline below was replaced. `art/cast.py`
+> now dresses VRoid's CC0 sample models and writes `ui/cast/*.vrm`, which
+> `ui/characters.js` draws. Liang's later photos also win over the specs here.
+
+## Blender modeling notes (`art/characters.py`, retired)
 
 Build inside the existing helpers — `Part`, `tube`, `loft`, `ball`, `box`,
 `hoop`, `skull`, `head`, `face_sheet`, `Hair`, `arm`, `leg_parts`, `pack`,

@@ -75,6 +75,10 @@ int main(void){
         check(!problem&&[got[@"body"] isEqual:[body base64EncodedStringWithOptions:0]],"a desk's own character is read back");
         [app handle:ask(@"keep") reply:note];
         check(problem.length&&[files() fileExistsAtPath:looks],"nothing is saved without a chosen file");
+        struct stat home700;
+        check([privateDirectory(@"Characters") isEqual:join(home,@"Characters")]&&!stat(join(home,@"Characters").fileSystemRepresentation,&home700)&&(home700.st_mode&0777)==0700,"the characters folder is private");
+        [app handle:ask(@"discard") reply:note];
+        check(!problem&&[files() fileExistsAtPath:looks],"dropping a bad choice keeps the current character");
         [app handle:ask(@"clear") reply:note];
         check(!problem&&![files() fileExistsAtPath:looks],"the original character can be restored");
         [files() createFileAtPath:looks contents:bytes(@"not a character file at all, just text") attributes:nil];

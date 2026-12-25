@@ -309,6 +309,7 @@ static NSData *readCharacter(NSString *path,NSString **err){
     if(!path.length||lstat(path.fileSystemRepresentation,&st)||!S_ISREG(st.st_mode)){*err=@"Choose a .vrm character file.";return nil;}
     if(st.st_size>64000000){*err=@"Choose a character smaller than 64 MB.";return nil;}
     NSData *data=[NSData dataWithContentsOfFile:path];
+    if(data.length>64000000){*err=@"Choose a character smaller than 64 MB.";return nil;}
     if(data.length<28||memcmp(data.bytes,"glTF",4)){*err=@"This is not a VRM character file.";return nil;}
     return data;
 }
@@ -651,9 +652,11 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
             data=readCharacter(panel.URL.path.stringByResolvingSymlinksInPath,&err);picked=data;pickedFor=n;
         }else if([op isEqual:@"keep"]){
             NSData *chosen=pickedFor==n?picked:nil;picked=nil;
-            [files() createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
-            if(!writePrivate(chosen,path))err=@"Could not save this character on your Mac. It will be gone when you quit.";
+            if(!chosen||!privateDirectory(@"Characters")||!writePrivate(chosen,path))err=@"Could not save this character on your Mac. It will be gone when you quit.";
+        }else if([op isEqual:@"discard"]){
+            picked=nil;
         }else if([op isEqual:@"clear"]){
+            picked=nil;
             if([files() fileExistsAtPath:path]&&![files() removeItemAtPath:path error:NULL])err=@"Could not remove this character.";
         }else err=@"Invalid character request.";
         if(err)reply(nil,err);

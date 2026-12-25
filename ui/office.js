@@ -1234,15 +1234,13 @@ export function studio(container, labels, choose) {
   // Put another character at a desk. Without bytes, the one that ships.
   function dress(n, bytes) {
     const c = chars[n],
-      before = new Set(c.rig.children);
-    let next;
-    try {
       next = person(n, c.rig, bytes);
+    try {
+      next.stand(c.figure.up);
     } catch (e) {
-      c.rig.remove(...c.rig.children.filter((o) => !before.has(o)));
+      next.remove();
       throw e;
     }
-    next.stand(c.figure.up);
     c.figure.remove();
     c.figure = next;
   }

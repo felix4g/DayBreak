@@ -351,7 +351,7 @@ class Character:
             "extensions": {
                 "VRM": {
                     "specVersion": "0.0",
-                    "meta": s.meta | {"texture": None},
+                    "meta": s.meta | {"texture": None, "title": "Daybreak desk character " + path.stem},
                     "humanoid": {"humanBones": [{"bone": k, "node": n} for k, n in s.human.items()]},
                     "materialProperties": props,
                     "blendShapeMaster": {"blendShapeGroups": [{"name": k, "presetName": k, "binds": [{"mesh": 0, "index": i, "weight": 100}]} for i, k in enumerate(("blink", "fun")) if k != "fun" or s.smiles]},

@@ -24,6 +24,11 @@ const kinds = {
 };
 const widths = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 
+// Files come from anywhere, so nothing in one is taken on trust.
+function need(ok) {
+  if (!ok) throw Error("This character file is damaged.");
+}
+const whole = (n) => Number.isSafeInteger(n) && n >= 0;
 function parse(part) {
   try {
     return JSON.parse(new TextDecoder().decode(part));
@@ -36,30 +41,41 @@ function open(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 28 || v.getUint32(0, true) !== 0x46546c67)
     throw Error("This is not a VRM character file.");
-  const size = v.getUint32(12, true),
-    json = parse(bytes.subarray(20, 20 + size)),
+  const size = v.getUint32(12, true);
+  need(v.getUint32(16, true) === 0x4e4f534a && 28 + size <= bytes.byteLength);
+  need(v.getUint32(24 + size, true) === 0x004e4942);
+  const json = parse(bytes.subarray(20, 20 + size)),
     data = bytes.slice(28 + size),
     seen = new Map(),
     loading = [];
+  for (const k of ["accessors", "bufferViews", "materials", "meshes", "nodes", "scenes"])
+    need(Array.isArray(json?.[k]));
+  let room = 4e7; // numbers one file may unpack to
   if ((json.extensionsRequired || []).some((x) => /draco|meshopt|basisu/i.test(x)))
     throw Error("This character is compressed in a way Daybreak cannot read. Export it as a plain .vrm file.");
-  const slice = (i) => {
-    const b = json.bufferViews[i],
-      at = b.byteOffset || 0;
-    return data.subarray(at, at + b.byteLength);
+  // Bytes from one view, never past its end
+  const slice = (i, from = 0, length) => {
+    const b = json.bufferViews[i];
+    need(b && whole(b.byteOffset || 0) && whole(b.byteLength) && whole(from));
+    const at = (b.byteOffset || 0) + from,
+      end = length == null ? (b.byteOffset || 0) + b.byteLength : at + length;
+    need(whole(end) && at <= end && end <= (b.byteOffset || 0) + b.byteLength && end <= data.length);
+    return data.subarray(at, end);
   };
   function read(i) {
     if (seen.has(i)) return seen.get(i);
     const a = json.accessors[i],
-      n = widths[a.type],
-      Kind = kinds[a.componentType],
-      out = new Kind(a.count * n);
+      n = widths[a?.type],
+      Kind = kinds[a?.componentType];
+    need(n && Kind && whole(a.count) && a.count && (room -= a.count * n) >= 0);
+    const out = new Kind(a.count * n);
     if (a.bufferView != null) {
       const view = json.bufferViews[a.bufferView],
         wide = Kind.BYTES_PER_ELEMENT * n,
-        step = view.byteStride || wide,
-        from = data.subarray((view.byteOffset || 0) + (a.byteOffset || 0)),
+        step = view?.byteStride || wide,
+        from = slice(a.bufferView, a.byteOffset || 0, step * (a.count - 1) + wide),
         to = new Uint8Array(out.buffer);
+      need(whole(step) && step >= wide);
       if (step === wide) to.set(from.subarray(0, a.count * wide));
       else
         for (let j = 0; j < a.count; j++)
@@ -67,13 +83,15 @@ function open(bytes) {
     }
     if (a.sparse) {
       const { count, indices, values } = a.sparse,
-        At = kinds[indices.componentType],
-        start = (p) => (json.bufferViews[p.bufferView].byteOffset || 0) + (p.byteOffset || 0),
-        s = start(indices),
-        w = start(values),
-        where = new At(data.slice(s, s + count * At.BYTES_PER_ELEMENT).buffer),
-        what = new Kind(data.slice(w, w + count * n * Kind.BYTES_PER_ELEMENT).buffer);
-      where.forEach((k, j) => out.set(what.subarray(j * n, j * n + n), k * n));
+        At = kinds[indices?.componentType];
+      need(At && values && whole(count) && count <= a.count);
+      const part = (p, length) => slice(p.bufferView, p.byteOffset || 0, length).slice().buffer,
+        where = new At(part(indices, count * At.BYTES_PER_ELEMENT)),
+        what = new Kind(part(values, count * n * Kind.BYTES_PER_ELEMENT));
+      where.forEach((k, j) => {
+        need(k >= 0 && k < a.count);
+        out.set(what.subarray(j * n, j * n + n), k * n);
+      });
     }
     const attribute = new T.BufferAttribute(out, n, !!a.normalized);
     seen.set(i, attribute);
@@ -83,8 +101,10 @@ function open(bytes) {
 }
 
 function texture(file, index) {
-  const image = file.json.images[file.json.textures[index].source],
-    bytes = file.slice(image.bufferView),
+  const from = file.json.textures?.[index],
+    image = file.json.images?.[from?.source ?? from?.extensions?.EXT_texture_webp?.source];
+  need(image && /^image\/(png|jpeg|webp)$/.test(image.mimeType));
+  const bytes = file.slice(image.bufferView),
     map = new T.Texture(),
     img = new Image();
   let text = "";
@@ -132,7 +152,7 @@ function tones(light, shade) {
 }
 // The office lights are warm. This keeps whites white and hair its own colour.
 const balance = new T.Color().setRGB(0.84, 0.93, 1.16);
-function materials(file) {
+function materials(file, made) {
   const vrm = file.json.extensions.VRM;
   return file.json.materials.map((m, i) => {
     const old = vrm?.materialProperties?.[i],
@@ -145,8 +165,9 @@ function materials(file) {
       dark = old?.vectorProperties?._ShadeColor;
     if (dark) shade.setRGB(...dark.slice(0, 3), T.SRGBColorSpace);
     else if (now?.shadeColorFactor) shade.setRGB(...now.shadeColorFactor);
-    const map = pbr.baseColorTexture ? texture(file, pbr.baseColorTexture.index) : null,
-      shared = { map, alphaTest: cut ? (m.alphaCutoff ?? 0.5) : clear ? 0.02 : 0, transparent: clear };
+    const map = pbr.baseColorTexture ? texture(file, pbr.baseColorTexture.index) : null;
+    if (map) made.push(map);
+    const      shared = { map, alphaTest: cut ? (m.alphaCutoff ?? 0.5) : clear ? 0.02 : 0, transparent: clear };
     const paint = new T.MeshToonMaterial({
       ...shared,
       color,
@@ -177,6 +198,7 @@ function materials(file) {
       };
     }
     paint.color.multiply(balance);
+    made.push(paint, paint.gradientMap, ...(edge ? [edge] : []));
     return { paint, edge, order: clear ? 2 + (old?.renderQueue || 3000) / 10000 : 0 };
   });
 }
@@ -207,12 +229,51 @@ function shapes(json) {
   return out;
 }
 
-export function person(n, rig, bytes = cast[n]) {
+// Every bone hangs from one parent, with no loops, inside the scene
+function checkTree(json) {
+  const parent = new Map(),
+    count = json.nodes.length,
+    top = json.scenes[json.scene || 0]?.nodes;
+  need(count <= 5000 && Array.isArray(top));
+  json.nodes.forEach((d, i) =>
+    (d.children || []).forEach((c) => {
+      need(whole(c) && c < count && !parent.has(c));
+      parent.set(c, i);
+    }),
+  );
+  const seen = new Set();
+  const walk = [...top];
+  while (walk.length) {
+    const i = walk.pop();
+    need(whole(i) && i < count && !seen.has(i));
+    seen.add(i);
+    walk.push(...(json.nodes[i].children || []));
+  }
+  return seen;
+}
+
+// Draws a character, or throws and leaves the desk as it was
+export function person(n, rig, bytes) {
+  const before = new Set(rig.children),
+    made = [];
+  try {
+    return build(n, rig, bytes || cast[n], made);
+  } catch (e) {
+    rig.remove(...rig.children.filter((o) => !before.has(o)));
+    made.forEach((x) => x.dispose());
+    throw e;
+  }
+}
+function build(n, rig, bytes, made) {
   const file = open(bytes),
     { json, read } = file,
     names = bones(json),
-    faces = shapes(json),
-    looks = materials(file),
+    placed = checkTree(json);
+  for (const [k, i] of Object.entries(names)) if (!placed.has(i)) delete names[k];
+  for (const k of ["hips", "spine", "head", ...["left", "right"].flatMap((s) => ["UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"].map((b) => s + b))])
+    if (names[k] == null) throw Error("This character is missing a bone: " + k + ".");
+  const faces = shapes(json),
+    looks = materials(file, made),
     body = new T.Group(),
     front = new T.Group(),
     root = new T.Group();
@@ -246,6 +307,7 @@ export function person(n, rig, bytes = cast[n]) {
       rest: o.quaternion.clone(),
     };
   }
+  need(Object.values(joint).every((j) => j.at.toArray().every((v) => Math.abs(v) < 1000) && j.up.toArray().every(Number.isFinite)));
   // Turn a bone about the character's own axes, whatever its axes in the file
   const set = (k, q) => {
     const j = joint[k];
@@ -256,16 +318,20 @@ export function person(n, rig, bytes = cast[n]) {
   const moving = [],
     skeletons = (json.skins || []).map((s) => {
       const inverse = s.inverseBindMatrices != null && read(s.inverseBindMatrices).array;
-      return new T.Skeleton(
+      need(s.joints?.length && s.joints.every((i) => nodes[i]) && (!inverse || inverse.length >= s.joints.length * 16));
+      const skeleton = new T.Skeleton(
         s.joints.map((i) => nodes[i]),
         s.joints.map((_, i) => {
           const m = new T.Matrix4();
           return inverse ? m.fromArray(inverse, i * 16) : m;
         }),
       );
+      made.push(skeleton);
+      return skeleton;
     });
   json.nodes.forEach((d, i) => {
     if (d.mesh == null) return;
+    need(json.meshes[d.mesh] && (d.skin == null || skeletons[d.skin]));
     const used = [...faces.blink, ...faces.smile].filter((b) => b[0] === d.mesh).map((b) => b[1]),
       keep = [...new Set(used)],
       groups = new Map();
@@ -276,7 +342,9 @@ export function person(n, rig, bytes = cast[n]) {
     for (const list of groups.values()) {
       const p = list[0],
         g = new T.BufferGeometry(),
-        look = looks[p.material];
+        look = looks[p.material ?? 0];
+      need(look && json.accessors[p.attributes.POSITION]?.type === "VEC3");
+      made.push(g);
       for (const [from, to] of [
         ["POSITION", "position"],
         ["NORMAL", "normal"],
@@ -284,8 +352,11 @@ export function person(n, rig, bytes = cast[n]) {
         ["JOINTS_0", "skinIndex"],
         ["WEIGHTS_0", "skinWeight"],
       ])
-        if (p.attributes[from] != null) g.setAttribute(to, read(p.attributes[from]));
-      if (!g.attributes.normal) g.computeVertexNormals();
+        if (p.attributes[from] != null) {
+          g.setAttribute(to, read(p.attributes[from]));
+          need(g.attributes[to].count === g.attributes.position.count);
+        }
+      need(d.skin == null || (g.attributes.skinIndex?.itemSize === 4 && g.attributes.skinWeight?.itemSize === 4));
       const index = list.map((q) =>
         q.indices != null
           ? read(q.indices).array
@@ -301,8 +372,15 @@ export function person(n, rig, bytes = cast[n]) {
         }
         g.setIndex(new T.BufferAttribute(all, 1));
       }
-      if (p.targets && keep.length) {
+      need(g.index.array.every((k) => k < g.attributes.position.count));
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (d.skin != null) {
+        const most = skeletons[d.skin].bones.length;
+        need(g.attributes.skinIndex.array.every((k) => k < most));
+      }
+      if (p.targets && keep.length && keep.every((k) => p.targets[k]?.POSITION != null)) {
         g.morphAttributes.position = keep.map((k) => read(p.targets[k].POSITION));
+        need(g.morphAttributes.position.every((m) => m.count === g.attributes.position.count));
         g.morphTargetsRelative = true;
       }
       for (const material of [look.paint, look.edge]) {
@@ -332,12 +410,13 @@ export function person(n, rig, bytes = cast[n]) {
     }
   });
   const { hips, head, leftUpperLeg, leftLowerLeg, leftFoot } = joint;
-  for (const k of ["hips", "spine", "head", ...["left", "right"].flatMap((s) => ["UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"].map((b) => s + b))])
-    if (!joint[k]) throw Error("This character is missing a bone: " + k + ".");
   const height = box.isEmpty() ? head.at.y * 1.16 : box.max.y - Math.min(0, box.min.y),
     size = tall[n] / height,
     thigh = leftUpperLeg.at.distanceTo(leftLowerLeg.at),
     shin = leftLowerLeg.at.distanceTo(leftFoot.at);
+  need(height > 0.01 && height < 1000 && thigh > 0 && shin > 0);
+  for (const s of ["left", "right"])
+    need(joint[s + "UpperArm"].at.distanceTo(joint[s + "LowerArm"].at) > 0 && joint[s + "LowerArm"].at.distanceTo(joint[s + "Hand"].at) > 0);
   body.scale.setScalar(size);
   const drop = (SEAT + 0.13) / size - leftUpperLeg.at.y;
 
@@ -356,7 +435,7 @@ export function person(n, rig, bytes = cast[n]) {
       a = upper.at.distanceTo(lower.at),
       b = lower.at.distanceTo(hand.at),
       way = to.clone().sub(from),
-      far = Math.min(way.length(), (a + b) * 0.995);
+      far = Math.max(1e-4, Math.min(way.length(), (a + b) * 0.995));
     way.normalize();
     const along = (a * a - b * b + far * far) / (2 * far),
       out = Math.sqrt(Math.max(0, a * a - along * along)),
@@ -380,7 +459,7 @@ export function person(n, rig, bytes = cast[n]) {
         );
   }
   const strands = nodes
-    .filter((o) => /J_Sec_Hair/.test(o.name) && !/J_Sec_Hair/.test(o.parent.name))
+    .filter((o) => o.parent && /J_Sec_Hair/.test(o.name) && !/J_Sec_Hair/.test(o.parent.name))
     .map((o) => ({ o, rest: o.quaternion.clone() }));
   const skirt = nodes.filter((o) => /Skirt.*0$/.test(o.name)).map((o) => ({ o, rest: o.quaternion.clone() }));
 

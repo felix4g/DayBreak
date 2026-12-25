@@ -125,14 +125,19 @@ import("./office.js")
     );
   });
 // Desks wearing the owner's own .vrm character, kept on this Mac only
-const own = {};
+const own = {},
+  dressing = {};
 async function dress(i, body) {
-  const bytes = body && Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  const turn = (dressing[i] = (dressing[i] || 0) + 1);
+  // The picture is drawn first, away from the desk, so a bad file changes nothing.
+  const bytes = body && Uint8Array.from(atob(body), (c) => c.charCodeAt(0)),
+    face = body && (await office.headshot(i, bytes)),
+    css = document.documentElement.style;
+  if (dressing[i] !== turn) return; // a newer choice was made meanwhile
   office.dress(i, bytes || undefined);
   own[i] = !!body;
-  const css = document.documentElement.style;
-  css.removeProperty("--face" + i);
-  if (body) css.setProperty("--face" + i, 'url("' + (await office.headshot(i, bytes)) + '")');
+  if (face) css.setProperty("--face" + i, 'url("' + face + '")');
+  else css.removeProperty("--face" + i);
 }
 async function dressAll() {
   for (const i of [0, 1, 2, 3])
@@ -3824,7 +3829,12 @@ document.addEventListener("click", async (e) => {
       case "character": {
         const { body } = await post("character", { seat: i, op: "choose" });
         if (!body) break;
-        await dress(i, body);
+        try {
+          await dress(i, body);
+        } catch (e) {
+          await post("character", { seat: i, op: "discard" });
+          throw e;
+        }
         connect();
         await post("character", { seat: i, op: "keep" });
         tell("New character at the desk. The file stays on this Mac.");
