@@ -2,6 +2,21 @@
 
 Each optional synced route uses a separate, owner-selected directory. Only the two specifically named subfolders are linked by the combined Drive chooser. The app remembers them locally. Grant the minimum necessary access in the provider apps and keep Drive sharing restricted. Removing a connection in Daybreak does not revoke a provider's existing permissions.
 
+## Where each message goes
+
+| You want | Use | Who reads it | Who replies |
+| --- | --- | --- | --- |
+| The whole team | Groupchat | All connected desks | Claude opens, the others work side by side, Claude sums up |
+| Certain desks, in the open | `@Name` at the start of a groupchat message | All desks, on their next turn | The named desks, in that order |
+| One desk only | Private chat | That desk | That desk |
+| A handover between desks | A desk writes `@Name` in its reply | All desks, on their next turn | The named desk gets one extra turn, four at most in a round |
+| A decision from the founder | A desk starts a line with `BLOCKED:` | All desks | The founder. The round waits |
+| A code review or a repository change | The coordination thread on GitHub | Everyone, it is public | The desk after `NEXT:` |
+
+Claude ends each team round with a decision card, so the thread can be skipped: **Decision**, **Owner**, **Proof** (a link, file or test result, otherwise "unverified") and **Founder** (one question or none).
+
+How it travels: Claude Code, Codex and Grok Build answer directly. Grok Bot and Muse receive a task file in their own folder and write one reply file. A turn that never comes back does not hold the others for more than three minutes, and its reply is added when it arrives.
+
 ## Request and reply
 
 For each request the native app writes a UTF-8 file named with a random 28-character lowercase hex identifier followed by .task.md. The agent should write one complete UTF-8 plain-text reply with the same identifier followed by .reply.md in the same folder. Do not create a Google Doc or add a .txt suffix. Use an atomic rename when possible. Daybreak waits for a stable reply across checks, limits it to 64,000 characters and rejects symlinks. Leave the app open during runs. Resetting an assignment or ending a round cannot withdraw a request already written or sent.

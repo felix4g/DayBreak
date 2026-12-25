@@ -469,3 +469,16 @@ test("an app that takes long holds the round only briefly", () => {
     ["close"],
   );
 });
+
+test("the arcade and workshop can be reached and left", () => {
+  for (const place of [4, 5])
+    for (let seat = 0; seat < 4; seat++) {
+      const t = trip(seat, [seat, -2], place);
+      let pose;
+      for (let i = 0; i < 900 && !pose?.waiting; i++) pose = step(t, 0.05, false);
+      assert(pose.waiting && t.z > 9);
+      for (let i = 0; i < 1500 && !pose.done; i++) pose = step(t, 0.05, true);
+      assert(pose.done);
+      assert.deepEqual([t.x, t.z], [seat, -2]);
+    }
+});

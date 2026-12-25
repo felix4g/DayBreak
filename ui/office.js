@@ -1,6 +1,8 @@
 import { trip, step, conferenceTrip } from "./walks.js";
 import * as T from "./three.module.min.js";
 import { RoundedBoxGeometry } from "./rounded.js";
+import { person } from "./characters.js";
+import { hall } from "./hall.js";
 const PI = Math.PI,
   tau = 2 * PI;
 let seed = 800;
@@ -19,14 +21,14 @@ export function studio(container, labels, choose) {
   container.prepend(cv);
   cv.setAttribute("aria-label", "Drag to orbit your office, scroll to zoom");
   const shadowLight = new T.DirectionalLight(0xffe2b6, 2);
-  shadowLight.position.set(-6, 13, 5);
+  shadowLight.position.set(-6, 13, 8.6);
   shadowLight.castShadow = true;
-  shadowLight.shadow.mapSize.set(1536, 1536);
+  shadowLight.shadow.mapSize.set(2048, 2048);
   Object.assign(shadowLight.shadow.camera, {
-    left: -11,
-    right: 11,
-    bottom: -11,
-    top: 11,
+    left: -15,
+    right: 15,
+    bottom: -15,
+    top: 15,
     near: 1,
     far: 40,
   });
@@ -35,7 +37,8 @@ export function studio(container, labels, choose) {
   const skyLight = new T.HemisphereLight(0xfff4eb, 0xe0c2b9, 1.85),
     rim = new T.DirectionalLight(0xffce8a, 1.1);
   rim.position.set(2, 4, -8);
-  scene.add(skyLight, shadowLight, rim);
+  shadowLight.target.position.set(0, 0, 3.6);
+  scene.add(skyLight, shadowLight, shadowLight.target, rim);
   const mDark = "#253043",
     ink = "#293047",
     timber = "#9c5942",
@@ -287,9 +290,9 @@ export function studio(container, labels, choose) {
   for (let y of [1, 4.78, 8.8]) box(BG, 0, y, -6, 33, 0.105, 0.23, mDark);
   for (let side of [left, right]) {
     box(side, 0, 2.65, -3.83, 0.2, 5.3, 4.4, "#ecc7ac");
-    box(side, 0, 0.53, 2.78, 0.2, 1.06, 8.86, "#ecc7ac");
-    box(side, 0, 1.08, 2.78, 0.24, 0.1, 8.86, oak);
-    box(side, 0, 0.18, 0.5, 0.29, 0.36, 13.2, timber);
+    box(side, 0, 0.53, 6.63, 0.2, 1.06, 16.56, "#ecc7ac");
+    box(side, 0, 1.08, 6.63, 0.24, 0.1, 16.56, oak);
+    box(side, 0, 0.18, 4.36, 0.29, 0.36, 20.94, timber);
     box(side, 0, 5.32, -3.83, 0.36, 0.16, 4.41, oak);
   }
   let wood = texture(1536, 1536, (g, w, h) => {
@@ -308,7 +311,7 @@ export function studio(container, labels, choose) {
       }
     }
   });
-  flat(room, 0, 0, 5, 37, 22, new T.MeshStandardMaterial({ map: wood }));
+  flat(room, 0, 0, 7.5, 44, 27, new T.MeshStandardMaterial({ map: wood }));
   box(room, 0, 0.03, 0.2, 9.21, 0.058, 9.08, "#283d63", 0.026);
   let rug = texture(1024, 800, (g, w, h) => {
     g.fillStyle = "#385b7c";
@@ -478,20 +481,28 @@ export function studio(container, labels, choose) {
   line(hourHand, [0, 0, 0.145], [0, 0.188, 0.145], 0.026, ink);
   line(minuteHand, [0, 0, 0.155], [0, 0.291, 0.155], 0.017, ink);
   ball(clock, 0, 0, 0.161, 0.037, 0.037, 0.037, "#c45a48");
+  const kit = {
+    group,
+    put,
+    box,
+    ball,
+    rod,
+    line,
+    ring,
+    plane,
+    flat,
+    shade,
+    texture,
+    glow,
+    plant,
+  };
   const chars = [],
     desks = [],
     tints = ["#ff914b", "#82afff", "#de98e8", "#4bdac1"];
   function worker(n, parent) {
-    let rig = group(parent, 0, 0, -0.63),
+    const rig = group(parent, 0, 0, -0.63),
       head = group(rig, 0, 1.92, 0),
-      tone = tints[n],
-      hands = [],
-      eyes = [];
-    let coat = ["#29496e", "#2665ad", "#9458ba", "#168e89"][n];
-    const seat = group(parent, 0, 0, -0.63),
-      seated = group(rig),
-      feet = group(rig);
-    feet.visible = false;
+      seat = group(parent, 0, 0, -0.63);
     box(seat, 0, 0.61, -0.06, 1.02, 0.22, 0.95, ink, 0.1);
     box(seat, 0, 1.14, -0.5, 1.075, 1.11, 0.19, steel, 0.09);
     rod(seat, 0, 0.36, -0.1, 0.103, 0.52, mDark);
@@ -501,149 +512,9 @@ export function studio(container, labels, choose) {
       box(s, 0, 0.182, 0.2, 0.086, 0.085, 0.5, mDark, 0.03);
       ball(s, 0, 0.119, 0.44, 0.072, 0.058, 0.072, black);
     }
-    ball(rig, 0, 1.101, 0, 0.52, 0.544, 0.41, coat);
-    for (let i of [-1, 1]) {
-      let a = group(rig, i * 0.431, 1.22, 0.011);
-      line(a, [0, 0, 0], [i * 0.018, -0.057, 0.449], 0.134, coat);
-      ball(
-        a,
-        i * 0.018,
-        -0.057,
-        0.457,
-        0.139,
-        0.127,
-        0.163,
-        n === 1 ? "#33405b" : white,
-      );
-      hands.push(a);
-      const leg = group(feet, 0.231 * i, 0.85, 0);
-      rod(leg, 0, -0.346, 0, 0.157, 0.669, ink);
-      ball(leg, 0, -0.721, 0.1, 0.193, 0.134, 0.274, white);
-      ball(seated, 0.23 * i, 0.74, 0.29, 0.164, 0.173, 0.324, ink);
-      ball(seated, 0.232 * i, 0.57, 0.47, 0.168, 0.27, 0.17, ink);
-      ball(seated, 0.232 * i, 0.286, 0.55, 0.183, 0.132, 0.27, white);
-    }
-    let dark = "#2b2630",
-      outer = ["#f4803b", "#2e3754", "#f4d0ff", "#daf9ef"][n];
-    if (n === 3) {
-      box(head, 0, 0, 0, 1.35, 1.03, 1.04, outer, 0.35);
-      box(head, 0, 0, 0.403, 1.17, 0.786, 0.34, "#102c43", 0.169);
-      rod(head, 0, 0.626, 0, 0.038, 0.4, ink);
-      ball(head, 0, 0.853, 0, 0.125, 0.125, 0.125, glow("#39ffcf"));
-      for (let i of [-1, 1]) {
-        box(head, i * 0.67, -0.006, 0, 0.213, 0.466, 0.473, tone, 0.095);
-        eyes.push(
-          box(
-            head,
-            i * 0.219,
-            0.04,
-            0.58,
-            0.095,
-            0.249,
-            0.04,
-            glow("#72ffde"),
-            0.019,
-          ),
-        );
-        box(
-          head,
-          i * 0.32,
-          -0.129,
-          0.581,
-          0.117,
-          0.026,
-          0.022,
-          glow("#f8a488"),
-          0.009,
-        );
-      }
-    } else {
-      ball(head, 0, 0, 0, 0.678, 0.61, 0.606, outer);
-      if (n === 0) {
-        for (let i of [-1, 1]) {
-          let e = group(head, 0.447 * i, 0.449, -0.08);
-          e.rotation.z = -0.31 * i;
-          rod(e, 0, 0.053, 0, 0.03, 0.538, outer, 0.25, 4).rotation.y = PI / 4;
-          ball(e, 0, 0.071, 0.102, 0.113, 0.161, 0.069, "#ffbab0");
-          ball(head, i * 0.21, -0.159, 0.411, 0.336, 0.268, 0.213, "#fff0cd");
-        }
-        ball(head, 0, -0.114, 0.647, 0.077, 0.05, 0.045, dark);
-      }
-      if (n === 1) {
-        ball(head, 0, -0.104, 0.323, 0.513, 0.437, 0.31, "#fff3de");
-        ball(head, 0, -0.135, 0.644, 0.154, 0.084, 0.103, "#ffb24f");
-        for (let i of [-1, 1])
-          ball(
-            head,
-            i * 0.076,
-            0.576,
-            -0.005,
-            0.095,
-            0.164,
-            0.094,
-            outer,
-          ).rotation.z = i * -0.53;
-        let b = ring(head, 0, 0.05, 0, 0.66, 0.051, tone);
-        b.scale.y = 0.93;
-        for (let i of [-1, 1]) {
-          ball(head, 0.65 * i, -0.035, 0, 0.126, 0.263, 0.228, tone);
-          ball(head, 0.729 * i, -0.035, 0.013, 0.077, 0.17, 0.154, "#414f80");
-        }
-      }
-      if (n === 2) {
-        for (let i of [-1, 1]) {
-          let e = group(head, 0.315 * i, 0.5, -0.055);
-          e.rotation.z = -i * 0.24;
-          ball(e, 0, 0.182, 0, 0.178, 0.408, 0.171, outer);
-          ball(e, 0, 0.174, 0.092, 0.108, 0.31, 0.09, "#f59abd");
-        }
-        ball(head, 0, -0.12, 0.595, 0.06, 0.045, 0.041, "#a4556a");
-        for (let j = 0; j < 5; j++)
-          ball(
-            head,
-            0.467 + Math.cos((j * tau) / 5) * 0.108,
-            0.358 + Math.sin((j * tau) / 5) * 0.108,
-            0.292,
-            0.087,
-            0.087,
-            0.079,
-            white,
-          );
-        ball(head, 0.467, 0.358, 0.355, 0.082, 0.082, 0.068, "#ffc143");
-      }
-      for (let i of [-1, 1]) {
-        eyes.push(
-          ball(head, 0.223 * i, 0.038, 0.582, 0.052, 0.083, 0.044, dark),
-        );
-        ball(
-          head,
-          i * 0.342,
-          -0.088,
-          0.555,
-          0.09,
-          0.046,
-          0.03,
-          n === 1 ? "#f2a27b" : "#ff9390",
-        );
-        if (n === 0) ring(head, i * 0.226, 0.035, 0.628, 0.178, 0.018, dark);
-      }
-      if (n === 0)
-        line(head, [-0.056, 0.052, 0.63], [0.056, 0.052, 0.63], 0.015, dark);
-      if (n !== 1) {
-        for (let i of [-1, 1]) {
-          let smile = ring(head, i * 0.052, -0.148, 0.618, 0.055, 0.012, dark);
-          smile.scale.y = 0.62;
-          smile.geometry = new T.TorusGeometry(0.055, 0.012, 8, 16, PI);
-          smile.rotation.z = PI;
-        }
-      }
-    }
     chars.push({
-      feet,
-      seated,
+      ...person(n, rig, head, kit),
       head,
-      hands,
-      eyes,
       rig,
       blink: rand() * 4,
       active: false,
@@ -685,8 +556,10 @@ export function studio(container, labels, choose) {
           i === 4 ? accent : "#bdc1c9",
         );
     ball(d, -0.584, 1.154, 0.105, 0.088, 0.052, 0.121, white);
-    let mon = group(d, 0.32, 1.1, 0.69);
-    mon.rotation.y = 0.195;
+    // Low and to the side, so the face behind it stays in view.
+    let mon = group(d, 0.84, 1.1, 0.5);
+    mon.rotation.y = -0.34;
+    mon.scale.setScalar(0.76);
     box(mon, 0, 0.037, 0, 0.588, 0.062, 0.355, steel, 0.03);
     box(mon, 0, 0.198, 0, 0.142, 0.37, 0.115, steel, 0.019);
     box(mon, 0, 0.572, 0, 1.53, 0.881, 0.125, mDark, 0.062);
@@ -784,7 +657,7 @@ export function studio(container, labels, choose) {
     rod(mug, 0, 0.249, 0, 0.092, 0.006, "#7d3822");
     ring(mug, -0.105, 0.132, 0, 0.067, 0.016, ivory);
     if (n === 2) {
-      let pot = group(d, 1.39, 1.11, 0.6);
+      let pot = group(d, 1.48, 1.11, 0.84);
       rod(pot, 0, 0.135, 0, 0.148, 0.27, ivory, 0.112);
       for (let j = 0; j < 6; j++)
         line(
@@ -798,7 +671,7 @@ export function studio(container, labels, choose) {
           0.029,
           tints[j % 4],
         );
-    } else plant(d, 1.37, 1.106, 0.659, 0.448, n == 1 ? "#e0925a" : ivory);
+    } else plant(d, 1.45, 1.106, 0.86, 0.36, n == 1 ? "#e0925a" : ivory);
     for (let j = 0; j < 2; j++) {
       let b = box(
         d,
@@ -1045,6 +918,7 @@ export function studio(container, labels, choose) {
     for (let j = -2; j <= 2; j++)
       plant(bed, j * 0.637, 0.52, 0, 0.72 + rand() * 0.34, "#97654d");
   }
+  const front = hall(room, kit, sign, border);
   let currentMode;
   function setTime(mode, now = new Date()) {
     minuteHand.rotation.z = (-now.getMinutes() * tau) / 60;
@@ -1052,6 +926,7 @@ export function studio(container, labels, choose) {
       (-((now.getHours() % 12) + now.getMinutes() / 60) * tau) / 12;
     if (mode === currentMode) return;
     currentMode = mode;
+    front.light(mode);
     let a = modes[mode];
     if (!a) return;
     skyLight.color.setHex(a[7]);
@@ -1065,7 +940,7 @@ export function studio(container, labels, choose) {
     scene.background = new T.Color(a[0]);
     renderer.shadowMap.needsUpdate = true;
   }
-  let def = { angle: -0.096, pitch: 0.684, zoom: 1, x: 0, z: -0.07, y: 2.02 },
+  let def = { angle: -0.096, pitch: 0.72, zoom: 1, x: 0, z: 3.45, y: 1.9 },
     cur = { ...def },
     goal = { ...def };
   let w = 0,
@@ -1078,7 +953,7 @@ export function studio(container, labels, choose) {
   let reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   // One visitor in the hall at a time leaves clear paths and readable labels.
   const turns = [1, 2, 3, 0],
-    stops = [0, 1, 2, 1, 3, 2, 0, 2, 1, 0, 3];
+    stops = [4, 0, 5, 1, 2, 3, 5, 0, 4, 2, 1];
   let nextBreak = 12,
     idle = 0,
     turn = 0,
@@ -1218,7 +1093,7 @@ export function studio(container, labels, choose) {
       ca = Math.cos(cur.angle),
       sa = Math.sin(cur.angle),
       el = Math.cos(cur.pitch);
-    let W = Math.max(22.12, (12.26 * w) / h) / cur.zoom,
+    let W = Math.max(23.2, (18.4 * w) / h) / cur.zoom,
       H = (W * h) / w;
     Object.assign(camera, {
       left: -W / 2,
@@ -1275,7 +1150,7 @@ export function studio(container, labels, choose) {
     last = ms;
     let t = ms / 1000;
     chars.forEach(
-      ({ n, hands, eyes, head, blink, active, trip, walk, wave }) => {
+      ({ n, hands, open, shut, sway, head, blink, active, trip, walk, wave }) => {
         let v = t * 1.5 + n * 1.8;
         head.rotation.y = -0.078 + 0.106 * Math.sin(v * 0.6);
         head.rotation.x = 0.066 + (active ? 0.13 : 0) + 0.045 * Math.cos(v);
@@ -1288,11 +1163,15 @@ export function studio(container, labels, choose) {
               ? 1.21 + (i ? 1 : -1) * wave * 0.48
               : (active ? 0.099 : 0.021) *
                 Math.sin((active ? 15 : 3) * t + i * PI + n);
-        for (let e of eyes)
-          e.scale.y =
-            ((t + blink) % 4.7 < 0.115 ? 0.09 : 1) * (n === 3 ? 1 : 0.083);
+        shut.visible = (t + blink) % 4.7 < 0.13;
+        open.visible = !shut.visible;
+        sway.forEach((o, i) => {
+          o.rotation.z = 0.05 * Math.sin(v * 1.2 + i) + (wave || 0) * 0.09;
+          o.rotation.x = 0.04 * Math.cos(v + i);
+        });
       },
     );
+    if (!reduced) front.move(t);
     updateView();
     renderer.render(scene, camera);
   }
@@ -1300,7 +1179,7 @@ export function studio(container, labels, choose) {
     return Math.max(l, Math.min(h, v));
   }
   function zoom(v) {
-    goal.zoom = clamp(goal.zoom * v, 0.79, 3.42);
+    goal.zoom = clamp(goal.zoom * v, 0.79, 4.4);
   }
   cv.onwheel = (e) => {
     e.preventDefault();
@@ -1388,6 +1267,9 @@ export function studio(container, labels, choose) {
         [7.55, -2.94, 2.23],
         [-7.6, 3.44, 2.48],
         [7.85, 3.56, 2.6],
+        [-7.3, 9.9, 2.6],
+        [0, 10.1, 2.5],
+        [7.3, 9.9, 2.6],
       ][i];
       goal = {
         ...def,
@@ -1403,8 +1285,8 @@ export function studio(container, labels, choose) {
       goal = {
         ...def,
         angle: -0.24 + d.rotation.y,
-        pitch: 0.32,
-        zoom: 2.69,
+        pitch: 0.46,
+        zoom: 3.3,
         x: d.position.x,
         z: d.position.z,
         y: 1.53,

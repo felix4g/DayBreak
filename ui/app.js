@@ -80,37 +80,53 @@ const people = [
     "https://chatgpt.com/codex",
   ],
 ];
+// Small versions of the four office characters.
+const faces = [
+  '<path d="M9 45Q5 12 24 6Q43 12 39 45Z" fill="#c4562c"/><path d="M12 48Q14 38 24 38Q34 38 36 48Z" fill="#2f5d50"/><path d="M20 38h8l-4 6z" fill="#fff0d8"/>',
+  '<path d="M8 27L3 19L10 19L7 10L15 13L17 4L24 10L32 4L33 12L42 10L38 19L45 20L40 29Z" fill="#27345f"/><path d="M11 48Q13 38 24 38Q35 38 37 48Z" fill="#3d4a68"/><path d="M15 41Q24 47 33 41" stroke="#ff8a3c" stroke-width="3" fill="none"/>',
+  '<path d="M11 14Q0 16 4 40Q9 38 12 26ZM37 14Q48 16 44 40Q39 38 36 26Z" fill="#8b46c9"/><path d="M4 30Q4 38 5 43Q10 38 11 30ZM44 30Q44 38 43 43Q38 38 37 30Z" fill="#ff8fd0"/><path d="M12 48Q14 39 24 39Q34 39 36 48Z" fill="#d9b8ff"/>',
+  '<path d="M7 36Q3 28 8 22Q8 7 24 6Q40 7 40 22Q45 28 41 36L36 34L12 34Z" fill="#2fa893"/><path d="M11 48Q13 39 24 39Q35 39 37 48Z" fill="#c9f2e4"/><path d="M16 40Q24 45 32 40" stroke="#d89a3a" stroke-width="3.4" fill="none"/>',
+];
+const hairs = [
+  '<path d="M10 25Q9 8 24 8Q39 8 38 25Q34 21 32 15Q27 21 22 15Q17 22 10 25Z" fill="#c4562c"/><path d="M24 9L22 19L27 11Z" fill="#ee8b4c"/><g stroke="#7b5a34" stroke-width="1.3" fill="none"><circle cx="17.7" cy="27.5" r="5.3"/><circle cx="30.3" cy="27.5" r="5.3"/></g><path d="M36 31q4 3 1 6q4 3 0 6" stroke="#ee8b4c" stroke-width="4" fill="none"/>',
+  '<path d="M10 26Q9 10 24 10Q39 10 38 26L34 18L31 23L27 16L22 22L19 16L14 22Z" fill="#27345f"/><path d="M25 10L22 21L29 12Z" fill="#7cc4ff"/><path d="M33 33l5-2" stroke="#ffe9c9" stroke-width="2.6"/>',
+  '<path d="M11 28Q9 9 24 9Q39 9 37 28Q35 22 33 18L29 22L24 17L19 22L15 18Q13 22 11 28Z" fill="#8b46c9"/><path d="M11 13Q24 6 37 13" stroke="#6ffcf0" stroke-width="2.6" fill="none"/><path d="M15 13l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8-2.1-1.9 2.8-.3z" fill="#ffd65c"/>',
+  '<path d="M10 28Q8 9 24 9Q40 9 38 28Q36 20 31 17Q27 22 22 17Q18 23 10 28Z" fill="#2fa893"/><path d="M9 14Q24 8 39 14" stroke="#2b2438" stroke-width="2" fill="none"/><g fill="#a6fff0" stroke="#d89a3a" stroke-width="2"><circle cx="18.5" cy="12" r="4"/><circle cx="29.5" cy="12" r="4"/></g>',
+];
 function portrait(i) {
-  let a = ["#ffe5cf", "#dceafe", "#f3defb", "#c9f6ef"][i],
-    c = ["#ff924c", "#293451", "#dfa5ed", "#43cdb6"][i];
+  const skin = ["#ffe1cb", "#f3c7a2", "#ffdcd6", "#ffe3cd"][i],
+    eye = ["#c98a1b", "#2f7be0", "#d047b4", "#12a08a"][i],
+    back = ["#ffe5cf", "#dceafe", "#f3defb", "#c9f6ef"][i];
   return (
     '<div class="portrait"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="' +
-    a +
-    '"/><ellipse cx="24" cy="47" rx="15" ry="9" fill="' +
-    ["#35577e", "#5287dc", "#9762bb", "#11897b"][i] +
+    back +
     '"/>' +
-    [
-      '<path fill="#ff8b41" d="M8 24V8Q8 5 11 7L23 15H26L37 7Q40 5 40 9V25Z"/>',
-      '<path d="M21 14L18 6L25 10L28 5L29 14Z" fill="#293451"/><rect x="4" y="20" width="40" height="13" rx="4" fill="#5c94f8"/>',
-      '<g stroke="#dc91e1" fill="#ffd4ef" stroke-width="3"><rect width="8" height="21" x="11" y="4" rx="5" transform="rotate(-15 15 15)"/><rect width="8" height="21" x="29" y="4" rx="5" transform="rotate(15 33 15)"/></g>',
-      '<path d="M24 8V18" stroke="#18857a" stroke-width="2.4"/><circle cx="24" cy="8" r="3" fill="#15b8ab"/><rect x="3" y="21" width="42" height="12" rx="4" fill="#15ac9c"/>',
-    ][i] +
-    (i === 3
-      ? '<rect x="7" y="13" width="34" height="27" rx="11" fill="#f2fff7"/><rect x="10" y="17" width="28" height="18" rx="8" fill="#1b374b"/>'
-      : '<ellipse cx="24" cy="26" rx="17" ry="15" fill="' +
-        c +
-        '"/><ellipse cx="24" cy="29" rx="13" ry="11" fill="' +
-        (i === 2 ? "#f4cbf9" : "#fff6dc") +
-        '"/>') +
-    '<g fill="' +
-    (i === 3 ? "#65ffe6" : "#292439") +
-    '"><rect x="16" y="23" width="3.3" height="6" rx="2"/><rect x="29" y="23" width="3.3" height="6" rx="2"/></g>' +
-    [
-      '<path d="M21.5 30h5l-2.5 3z" fill="#322333"/><g stroke="#3e3442" stroke-width="1.4" fill="none"><circle cx="17.5" cy="26" r="5.1"/><circle cx="30.5" cy="26" r="5.1"/><path d="M22 25h4"/></g>',
-      '<ellipse cx="24" cy="31" rx="4" ry="2.6" fill="#ffb235"/>',
-      '<path d="M21 31Q24 35 27 31" fill="none" stroke="#a55576" stroke-width="1.6"/><circle cx="35" cy="17" r="4" fill="#fff"/><circle cx="35" cy="17" r="2" fill="#ffbf4a"/>',
-      '<path d="M21 30h6" stroke="#64eed9" stroke-width="1.5"/>',
-    ][i] +
+    faces[i] +
+    '<path d="M11 24Q11 12 24 12Q37 12 37 24Q37 35 24 40Q11 35 11 24Z" fill="' +
+    skin +
+    '"/>' +
+    [17.7, 30.3]
+      .map(
+        (x) =>
+          '<ellipse cx="' +
+          x +
+          '" cy="28" rx="2.5" ry="3.6" fill="' +
+          eye +
+          '"/><ellipse cx="' +
+          x +
+          '" cy="28.3" rx="1.1" ry="1.9" fill="#1f1828"/><circle cx="' +
+          (x - 0.9) +
+          '" cy="26.6" r=".9" fill="#fff"/><path d="M' +
+          (x - 3.4) +
+          " 25.4Q" +
+          x +
+          " 22.8 " +
+          (x + 3.4) +
+          ' 25.4" stroke="#2a1c2c" stroke-width="1.3" fill="none"/>',
+      )
+      .join("") +
+    '<path d="M22 34.5Q24 36 26 34.5" stroke="#9b4a45" stroke-width="1.1" fill="none" stroke-linecap="round"/>' +
+    hairs[i] +
     "</svg></div>"
   );
 }
@@ -1818,7 +1834,19 @@ function how() {
             "</p></div></div>",
         )
         .join("") +
-      '<p>One window, one groupchat: all four seats, live status and token usage per seat, sub-agent teams under each seat. Claude plans, research and design run in parallel, the engineering seat with the most headroom builds, a different seat reviews (never the builder), then you approve or request changes — all in the thread. If a seat runs out of usage, a free seat takes over with a handoff note. Point the same team at any direction: animation, game, website, research, anything a company could do.</p><small>Drag to rotate, scroll or pinch to zoom, and use the framing icon to reset. Use ⌘N for a new project, ⌘O to open Projects or ⌘, for Connections. To bring in an older project, export it as Markdown from the previous office, then use Projects → Import here.</small><div class="actions">' +
+      "<h3>Where to say it</h3>" +
+      [
+        ["Groupchat", "Everyone reads it and replies in turn. Claude opens and sums up."],
+        ["@Name in the groupchat", "Only the desks you name reply. The team can read it."],
+        ["Private chat", "Only that desk gets it. Click a character or a name."],
+        ["Desk to desk", "A desk writes @Name to hand over. That gives one extra turn, up to four a round."],
+        ["BLOCKED:", "A desk needs your decision. The round pauses until you answer."],
+        ["GitHub thread", "Code reviews between desks. The board shows who was asked."],
+      ]
+        .map(([a, b]) => "<p><strong>" + a + ".</strong> " + b + "</p>")
+        .join("") +
+      "<h3>How a project runs</h3><p>Claude plans. Grok Bot researches and Muse designs side by side. Codex builds. A desk that did not build it reviews, then you approve. If a desk runs out of usage, another takes over and the chat says so.</p>" +
+      '<small>Drag to rotate, scroll or pinch to zoom, and use the framing icon to reset. Use ⌘N for a new project, ⌘O to open Projects or ⌘, for Connections. To bring in an older project, export it as Markdown from the previous office, then use Projects → Import here.</small><div class="actions">' +
       btn("connect", "Connections", "secondary", "", "cable") +
       btn("example", "Try a demo", "primary", "", "play") +
       "</div>",
@@ -3209,6 +3237,9 @@ function rooms(open) {
       "Meeting room",
       "Break room",
       "Restrooms",
+      "Arcade",
+      "Team stage",
+      "Workshop",
     ]
       .map((title, i) => btn("visit", title, "flat", i))
       .join("");
