@@ -1320,14 +1320,10 @@ async function findSetupTest(i) {
 async function pollTests() {
   for (const i of [1, 2]) {
     const check = currentCheck(i);
-    if (!check?.ticket || check.state !== "waiting" || probing.has(i)) continue;
-    if (Date.now() - check.at > 1800000) {
-      check.state = "failed";
-      check.note =
-        "No reply within 30 minutes. Review folder access and test again.";
-      checkRefresh();
-      continue;
-    }
+    // A finished check has no ticket. One that timed out or could not be read
+    // keeps its ticket, so a late reply still counts, even after a restart.
+    if (!check?.ticket || probing.has(i)) continue;
+    const before = check.state;
     probing.add(i);
     try {
       const r = await post("collect", {
@@ -1336,12 +1332,19 @@ async function pollTests() {
         binding: available[i].binding,
       });
       if (r.answer) checkResult(i, check, unpackReply(r.answer));
+      else if (before === "waiting" && Date.now() - check.at > 1800000) {
+        check.state = "failed";
+        check.note =
+          "No reply within 30 minutes. A late reply will still be accepted. Review folder access or test again.";
+      }
     } catch {
-      check.state = "failed";
-      check.note = "Could not read the test reply. Check folder access.";
+      if (before === "waiting") {
+        check.state = "failed";
+        check.note = "Could not read the test reply. Check folder access.";
+      }
     } finally {
       probing.delete(i);
-      if (check.state === "failed" || currentCheck(i) !== check) checkRefresh();
+      if (check.state !== before || currentCheck(i) !== check) checkRefresh();
     }
   }
 }
@@ -2006,6 +2009,8 @@ async function collectChat() {
       await advanceChat();
     }
   } catch {
+    // The founder may have skipped this speaker during the check.
+    if (m.ticket !== ticket || room.meeting !== m) return;
     m.error = "Check access to this folder.";
     autoMeeting = null;
     chatChanged();

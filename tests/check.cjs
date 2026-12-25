@@ -15,7 +15,8 @@ let points = [],
 let useFolders = false,
   prompts = [],
   replySeat = 0,
-  testCode = "";
+  testCode = "",
+  collected = null;
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -60,6 +61,7 @@ const calls = async ({ action, params }) => {
     case "collect":
       assert.equal(params.binding, "folder" + params.seat);
       assert.equal(params.ticket, "ticket" + params.seat);
+      if (collected) return collected(params);
       return params.seat === replySeat
         ? { answer: testCode || "Folder result " + params.seat }
         : {};
@@ -373,6 +375,57 @@ const wake = async () => {
   console.log(
     "PASS: manual restore saves the previous chat draft and sends no provider requests",
   );
+  app.window.close();
+  // A reply can land while the Mac app is closed. The native bridge needs two
+  // polls to see a stable file, so an old check must still look for it.
+  const nextPoll = async () => {
+    for (let fn of app.window.pollers) await fn();
+    await wake();
+  };
+  cache.checks = {
+    1: {
+      connection: "folder/folder1",
+      ticket: "ticket1",
+      state: "waiting",
+      at: Date.now() - 3600000,
+      expected: "Daybreak Grok Bot ready 12345678",
+      note: "",
+    },
+  };
+  let polls = 0;
+  collected = () =>
+    ++polls < 3 ? {} : { answer: "Daybreak Grok Bot ready 12345678" };
+  app = run();
+  await wake();
+  await nextPoll();
+  assert.equal(cache.checks[1].state, "failed");
+  assert(cache.checks[1].note.includes("30 minutes"));
+  const writes = saved.length;
+  await nextPoll();
+  assert.equal(saved.length, writes, "an unchanged late check is not re-saved");
+  await nextPoll();
+  assert.equal(cache.checks[1].state, "passed");
+  console.log("PASS: a matching test reply is accepted after the time limit");
+  // Skip a stalled speaker while its folder check is still in progress.
+  let fail;
+  collected = () => new Promise((_, reject) => (fail = reject));
+  orders = [];
+  app.window.daybreakMenu("chat");
+  qs("#say").value = "@Grok @Muse Compare notes";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("sendChat");
+  click("confirmChat");
+  await wake();
+  assert.deepEqual(orders, [1]);
+  const pendingPolls = app.window.pollers.map((fn) => fn());
+  click("skipChat");
+  await wake();
+  assert.deepEqual(orders, [1, 2]);
+  fail(Error("offline"));
+  await Promise.all(pendingPolls);
+  await wake();
+  assert.equal(cache.threads[cache.current].meeting.error, "");
+  console.log("PASS: a skipped speaker cannot fail the next turn");
   app.window.close();
 })().catch((e) => {
   console.error(e);
