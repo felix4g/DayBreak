@@ -32,6 +32,7 @@ typedef void (^Reply)(id,NSString *);
 - (BOOL)hasSuffix:(NSString *)s;
 - (BOOL)hasPrefix:(NSString *)s;
 - (BOOL)isEqualToString:(NSString *)s;
+- (NSString *)substringToIndex:(NSUInteger)n;
 - (NSUInteger)length;
 - (NSInteger)integerValue;
 - (const char *)fileSystemRepresentation;

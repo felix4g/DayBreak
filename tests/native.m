@@ -57,6 +57,9 @@ int main(void){
         [files() createFileAtPath:join(home,@"codex.broken") contents:bytes(@"") attributes:nil];
         err=nil;callCLI(3,NO,@"x",@"",&err);
         check(err.length&&![err hasPrefix:@"Limit reached"],"other failures are not reported as limits");
+        NSDictionary *read=threadPosts(bytes(@"[{\"body\":\"**Muse: PASS**\",\"created_at\":\"2026-01-01T00:00:00Z\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":\"ALERT\",\"created_at\":\"2026-01-01T00:00:01Z\",\"user\":{\"login\":\"stranger\"}},{\"body\":null,\"user\":null}]"),200);
+        check([read[@"items"] count]==1&&[read[@"items"][0][@"body"] isEqual:@"**Muse: PASS**"],"the GitHub thread keeps the owner's posts only");
+        check(!threadPosts(bytes(@"{\"message\":\"limit\"}"),403)&&!threadPosts(bytes(@"{}"),200),"a refused thread request is an error");
         NSTask *stuck=[NSTask new];stuck.executableURL=[NSURL fileURLWithPath:@"/bin/bash"];
         stuck.arguments=@[@"-c",@"trap '' TERM; while :; do sleep 1; done"];
         [stuck launchAndReturnError:NULL];usleep(300000);stopTask(stuck);

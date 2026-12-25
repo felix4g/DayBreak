@@ -8,6 +8,7 @@ import {
   passed,
   blocked,
 } from "./conversation.js";
+import { readThread, asks } from "./thread.js";
 import { clockMode, countTokens, summarize, unpackReply } from "./activity.js";
 import {
   left,
@@ -226,9 +227,68 @@ function deskNow(i) {
         ? ["Up next", "now", t.name]
         : ["Not started", "", t.name + " is ready to start"];
     }
+  const ask = asks(posts)[i];
+  if (ask) return ["Asked", "now", who(ask.by) + " asked on GitHub", ask.at];
   if (route(i) === "manual")
     return ["Not connected", "", "Set up in Connections"];
   return ["Idle", "ok", leftText(i) || "Free for work"];
+}
+// The team's public GitHub thread. Reading it needs no sign-in and no AI.
+let posts = [],
+  threadAt = 0,
+  threadError = "";
+async function readPosts() {
+  try {
+    const r = await post("thread");
+    posts = readThread(Array.isArray(r?.items) ? r.items : []);
+    threadAt = Date.now();
+    threadError = "";
+  } catch (e) {
+    threadError = e.message || "Could not read the GitHub thread.";
+  }
+  statuses();
+  renderChat();
+  if ($("#github")) threadView();
+}
+// GitHub allows 60 checks an hour without a sign-in.
+setInterval(readPosts, 120000);
+function threadView() {
+  const list = [...posts].reverse();
+  show(
+    "GitHub thread",
+    '<div id="github"><div class="between"><p class="detail">What the AIs post outside Daybreak. ' +
+      (threadError
+        ? esc(threadError)
+        : threadAt
+          ? "Checked " + esc(clockTime(threadAt)) + "."
+          : "Checking now.") +
+      "</p>" +
+      btn("readThread", "Check now", "secondary tiny") +
+      "</div>" +
+      (list
+        .map(
+          (m) =>
+            '<article class="message">' +
+            (m.seat === -1 ? '<b class="founder">Y</b>' : portrait(m.seat)) +
+            '<div class="grow"><div class="between"><strong>' +
+            (m.seat === -1 ? "You" : roles[m.seat]) +
+            '<span class="to"> → ' +
+            esc(addressees(m)) +
+            "</span></strong><time>" +
+            esc(
+              new Date(m.at).toLocaleString([], {
+                weekday: "short",
+                hour: "numeric",
+                minute: "2-digit",
+              }),
+            ) +
+            '</time></div><div class="bubble">' +
+            esc(m.text) +
+            "</div></div></article>",
+        )
+        .join("") || '<p class="detail">No posts yet.</p>') +
+      '<p class="detail">Every post uses the owner\'s GitHub account. Names come from the posts and are not verified.</p></div>',
+  );
 }
 const who = (seat) => (seat === -1 ? "you" : roles[seat]);
 // When each desk entered its current state in this session.
@@ -245,7 +305,9 @@ const elapsed = (at) => {
     ? s + "s"
     : s < 3600
       ? Math.floor(s / 60) + "m " + (s % 60) + "s"
-      : Math.floor(s / 3600) + "h " + (Math.floor(s / 60) % 60) + "m";
+      : s < 172800
+        ? Math.floor(s / 3600) + "h " + (Math.floor(s / 60) % 60) + "m"
+        : Math.floor(s / 86400) + "d";
 };
 setInterval(() => {
   for (const el of $all("[data-since]"))
@@ -267,8 +329,9 @@ function renderLive() {
         .slice(-3)
         .map((m) => ({ ...m, key })),
     )
+    .concat(posts.slice(-4).map((m) => ({ ...m, key: "github" })))
     .sort((a, b) => b.at - a.at)
-    .slice(0, 3);
+    .slice(0, 4);
   const html =
     '<button class="liveHead" data-action="liveBoard" aria-expanded="' +
     open +
@@ -313,13 +376,17 @@ function renderLive() {
               (m.seat === -1 ? "You" : roles[m.seat]) +
               " → " +
               esc(addressees(m)) +
-              (m.key.startsWith("dm-") ? " · private" : "") +
+              (m.key.startsWith("dm-")
+                ? " · private"
+                : m.key === "github"
+                  ? " · GitHub"
+                  : "") +
               "</span><time>" +
               esc(clockTime(m.at)) +
               "</time></button>",
           )
           .join("") || "<small>No messages yet</small>") +
-        "</div>"
+        '<button data-action="threadView"><span>Open GitHub thread</span></button></div>'
       : "");
   const el = $("#live");
   // Leave the board alone when nothing changed, so clicks and focus survive.
@@ -3144,13 +3211,20 @@ document.addEventListener("click", async (e) => {
       case "close":
         close();
         break;
+      case "threadView":
+        threadView();
+        break;
+      case "readThread":
+        await readPosts();
+        break;
       case "liveBoard":
         boardHidden = !boardHidden;
         persist();
         renderLive();
         break;
       case "openThread":
-        if (v.startsWith("dm-")) openPrivate(Number(v.slice(3)));
+        if (v === "github") threadView();
+        else if (v.startsWith("dm-")) openPrivate(Number(v.slice(3)));
         else openGroup();
         break;
       case "person":
@@ -3446,4 +3520,5 @@ window.daybreakMenu = (choice) => {
 };
 paint();
 if (initial.chatOpen !== false) openTeam(true, false);
+readPosts();
 detect();

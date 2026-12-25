@@ -22,7 +22,8 @@ let useFolders = false,
   plan = {},
   full = [],
   say4 = null,
-  hold = null;
+  hold = null,
+  github = [];
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -50,6 +51,9 @@ const calls = async ({ action, params }) => {
       return {};
     case "import":
       return { body: oldfile };
+    case "thread":
+      if (!github) throw new Error("Could not read the GitHub thread.");
+      return { items: github };
     case "capacity":
       return structuredClone(plan);
     case "workspace":
@@ -736,6 +740,29 @@ const wake = async () => {
   for (let n = 0; n < 4; n++) await wake();
   assert(wrote().includes("Codex → Claude"));
   assert(qs("#live .liveHead").textContent.includes("Nobody working"));
+  // Posts on GitHub appear beside the app's own messages.
+  github = [
+    {
+      at: new Date().toISOString(),
+      body: "**Claude Code: <img src=x> ready**\n\nNEXT: Muse",
+    },
+  ];
+  click("threadView");
+  click("readThread");
+  await wake();
+  assert(wrote().includes("Claude → Muse · GitHub"));
+  assert(desk(2).includes("Claude asked on GitHub"));
+  assert(qs("#github").textContent.includes("<img src=x> ready"));
+  assert(!qs("#github .bubble img"));
+  github = null;
+  click("readThread");
+  await wake();
+  assert(qs("#github").textContent.includes("Could not read"));
+  assert(wrote().includes("Claude → Muse · GitHub"));
+  app.window.document.querySelector("#modal").close?.();
+  github = [];
+  // Nothing from GitHub enters a prompt.
+  assert(!prompts.some((p) => p.includes("<img src=x>")));
   click("liveBoard");
   assert(!qs("#live .liveDesk"));
   assert.equal(cache.boardHidden, true);

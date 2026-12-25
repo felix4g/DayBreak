@@ -308,6 +308,23 @@ static BOOL allowedURL(NSString *s){
     return [@[@"https://grok.com/product/bot",@"https://muse.ai/",@"https://chatgpt.com/codex",@"https://claude.ai/new"] containsObject:s] ||
     ([s hasPrefix:@"grokbot://app/v1/prompt?text="] && s.length<13000);
 }
+// The public thread where the desks coordinate. Read only, without a sign-in.
+// Change both values when you reuse Daybreak with another repository.
+#define THREAD_OWNER @"felix4g"
+#define THREAD_REPO @"felix4g/DayBreak"
+// Anyone can comment on a public repository, so keep the owner's posts only.
+static NSDictionary *threadPosts(NSData *data,NSInteger code){
+    if(code!=200||!data||data.length>4000000)return nil;
+    id all=decode(data);if(![all isKindOfClass:[NSArray class]])return nil;
+    NSMutableArray *items=[NSMutableArray array];
+    for(NSUInteger i=0;i<[(NSArray *)all count];i++){
+        NSDictionary *c=dictOf(((NSArray *)all)[i]);NSString *body=str(c[@"body"]),*at=str(c[@"created_at"]);
+        if(!body.length||!at.length||![dictOf(c[@"user"])[@"login"] isEqual:THREAD_OWNER])continue;
+        if(body.length>6000)body=[body substringToIndex:6000];
+        [items addObject:@{@"body":body,@"at":at}];
+    }
+    return @{@"items":items};
+}
 @protocol WKScriptMessageHandlerWithReply <NSObject>
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(Reply)reply;
 @end
@@ -353,6 +370,20 @@ static BOOL allowedURL(NSString *s){
     [session finishTasksAndInvalidate];
 }
 
+- (void)readThread:(Reply)reply{
+    NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://api.github.com/repos/" THREAD_REPO @"/issues/comments?sort=created&direction=desc&per_page=30"]];
+    req.timeoutInterval=20;
+    [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
+    [[session dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *response,NSError *err){
+        @autoreleasepool {
+            NSDictionary *posts=nil;
+            @try {if(!err)posts=threadPosts(data,[(NSHTTPURLResponse *)response statusCode]);} @catch(id e){posts=nil;}
+            dispatch_async(dispatch_get_main_queue(),^{reply(posts,posts?nil:@"Could not read the GitHub thread. Daybreak tries again soon.");});
+        }
+    }] resume];
+    [session finishTasksAndInvalidate];
+}
 - (void)handle:(NSDictionary *)q reply:(Reply)reply {
     NSString *action=str(q[@"action"]);NSDictionary *p=q[@"params"];
     if(![p isKindOfClass:[NSDictionary class]]){reply(nil,@"Invalid request.");return;}
@@ -405,6 +436,7 @@ static BOOL allowedURL(NSString *s){
             }
         });return;
     }
+    if([action isEqual:@"thread"]){[self readThread:reply];return;}
     if([action isEqual:@"status"]){reportConnections(reply);return;}
     if([action isEqual:@"external"]){
         NSString *link=str(p[@"url"]);
