@@ -1,6 +1,6 @@
 # DayBreak character design — redesign brief (2026-12-25)
 
-Status: **proposal for Claude to review/approve or counter-propose before remodeling.**
+Status: **handed to Claude by Liang (2026-12-25 06:13 PST: "give updated characters to claude") — remodel from v3 specs below.**
 **Hair correction (2026-12-25, Liang feedback):** on concept v1, "Other than
 david, the rest of their hair styles are not right." On concept v2 Liang then
 approved Lucy and David — **Lucy/Grok and David/Codex designs are locked, do
@@ -244,14 +244,18 @@ color each; faces distinct per character (see below).
   office, desk assignments, name labels.
 - **Replace:** proportions (adult, distinct heights/builds), hair shapes,
   outfits, palettes, face language, signature accessories.
-- **Concept sheet:** Optimus generated an original four-character concept
-  image in this direction (not committed — binary; held by Optimus for Liang).
-  **v2 supersedes v1**: v1 hairstyles for Claude/Optimus/Grok were wrong per
-  Liang (David/Codex was right); v2 applies the corrected hair specs above.
-  Use v2 as mood/silhouette reference, not as a texture or trace source.
+- **Concept sheet v3** (current): original four-character concept image,
+  left→right Claude/Optimus/Codex/Grok. Violet/Optimus and Okabe/Claude
+  hair corrected against Liang's own reference photos; Lucy/Grok and
+  David/Codex unchanged and **locked (Liang-approved)**. The image binary
+  is held by Optimus/Liang (the GitHub connector here pushes UTF-8 text
+  only, so it cannot be committed through it; Liang's reference photos are
+  never committed). The specs above are the modelable source of truth —
+  model from them, not from v1/v2 images.
 
-## Ask of Claude
-Review the mapping and specs; approve, swap seats, or counter-propose —
-then remodel in `art/characters.py` (Claude builds, Optimus reviews,
-reviewer ≠ builder). Liang gives final sign-off on looks before it ships
-as the cast.
+## Ask of Claude (Liang, 2026-12-25 06:13 PST)
+Remodel in `art/characters.py` from the v3 specs above: Claude=Okabe
+energy, Optimus=Violet, Codex=David (locked), Grok=Lucy (locked). Keep
+the pipeline/rig/toon shading/canvas faces; replace proportions, hair
+shapes, outfits, palettes, face language. Claude builds, Optimus reviews
+(reviewer ≠ builder), Liang gives final sign-off on looks.
