@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Daybreak</string>
+	<key>CFBundleExecutable</key>
+	<string>Daybreak</string>
+	<key>CFBundleIconFile</key>
+	<string>Daybreak.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>studio.daybreak.localoffice</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Daybreak</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Save work or read the task folder you choose on your Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Open project exports and use the sync folder you select for assignments.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Import projects and save deliverables in a location you choose.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Daybreak Studio · Local AI office</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Read replies and write assignments in a folder you select.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Read and write project files in locations you select.</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+</dict>
+</plist>

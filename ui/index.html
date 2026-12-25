@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <meta name="theme-color" content="#f8f8fb" />
+    <title>Daybreak · AI Office</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="icon" href="./mark.svg" />
+    <script src="./icons.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="mark.svg" width="36" height="36" alt="" />Daybreak
+      </div>
+      <nav>
+        <button data-action="office" class="selected">
+          <i data-lucide="armchair"></i>Office</button
+        ><button data-action="projects">
+          <i data-lucide="folders"></i>Projects</button
+        ><button data-action="connect">
+          <i data-lucide="cable"></i>Connections
+        </button>
+      </nav>
+      <div class="user">
+        <span><strong>You</strong><small>Founder</small></span
+        ><span class="avatar">Y</span>
+      </div>
+    </header>
+    <main>
+      <section id="stage" aria-label="Office view">
+        <div id="world"></div>
+        <div class="topbar">
+          <div class="glass" id="lighting">
+            <button data-action="light" id="lightBtn">
+              <i data-lucide="sunset"></i>Sunset<i
+                data-lucide="chevron-down"
+              ></i>
+            </button>
+            <div id="modes" hidden>
+              <button data-action="time" data-v="day">
+                <i data-lucide="sun"></i>Day</button
+              ><button data-action="time" data-v="dusk">
+                <i data-lucide="sunset"></i>Sunset</button
+              ><button data-action="time" data-v="night">
+                <i data-lucide="moon"></i>Night
+              </button>
+            </div>
+          </div>
+          <button
+            class="glass icon"
+            data-action="expand"
+            aria-label="Toggle full view"
+            title="Toggle full view"
+          >
+            <i data-lucide="maximize"></i>
+          </button>
+        </div>
+        <div class="dock glass">
+          <button
+            class="icon"
+            data-action="less"
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
+            <i data-lucide="minus"></i>
+          </button>
+          <button
+            class="icon"
+            data-action="more"
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
+            <i data-lucide="plus"></i></button
+          ><b></b>
+          <button
+            class="icon"
+            data-action="turnl"
+            title="Rotate left"
+            aria-label="Rotate left"
+          >
+            <i data-lucide="rotate-ccw"></i>
+          </button>
+          <button
+            class="icon"
+            data-action="turnr"
+            title="Rotate right"
+            aria-label="Rotate right"
+          >
+            <i data-lucide="rotate-cw"></i></button
+          ><b></b>
+          <button
+            class="icon"
+            data-action="home"
+            title="Reset camera"
+            aria-label="Reset camera"
+          >
+            <i data-lucide="scan"></i>
+          </button>
+        </div>
+        <button
+          id="hint"
+          class="glass icon"
+          data-action="help"
+          title="Office guide"
+          aria-label="Office guide"
+        >
+          <i data-lucide="circle-help"></i>
+        </button>
+      </section>
+      <aside id="sidebar"></aside>
+    </main>
+    <dialog id="modal"></dialog>
+    <div id="toast" role="status"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

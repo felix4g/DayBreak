@@ -1,0 +1,12 @@
+build/
+node_modules/
+.env*
+*.key
+*.p12
+*.pem
+*.mobileprovision
+*.task.md
+*.reply.md
+Projects.json
+.DS_Store
+*.log
