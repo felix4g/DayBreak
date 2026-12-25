@@ -48,8 +48,11 @@ export function startable(m, busy = [], now = Date.now()) {
     if (others) continue;
     if (m.target !== "team" && (ready.length || live(m).some((o) => !slow(o))))
       break;
-    if (taken.has(t.seat)) continue;
-    if (m.work && local(t.seat) && [...taken].some(local)) continue;
+    if (taken.has(t.seat) || (m.work && local(t.seat) && [...taken].some(local))) {
+      // Only a team round can start another queued desk out of order.
+      if (m.target !== "team") break;
+      continue;
+    }
     taken.add(t.seat);
     ready.push(t);
   }

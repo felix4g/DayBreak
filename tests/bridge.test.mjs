@@ -80,6 +80,23 @@ test("named desks keep their order and shared files have one local editor", () =
   assert.deepEqual(begin(shared), [1, 2, 3]);
   assert.deepEqual(begin(shared), []);
 });
+test("a busy first desk keeps its place in a named conversation", () => {
+  const named = startRound({ target: "3,1", seats: [3, 1] });
+  assert.deepEqual(begin(named, [3]), []);
+  named.work = "folder";
+  assert.deepEqual(begin(named, [0]), []);
+  assert.deepEqual(begin(named), [3]);
+  end(named);
+  assert.deepEqual(begin(named), [1]);
+  // An already dispatched folder request still has its normal time limit.
+  const slow = startRound({ target: "1,3", seats: [1, 3] });
+  Object.assign(slow.turns[0], { state: "live", ticket: "t", sentAt: 1000 });
+  assert.deepEqual(startable(slow, [], 2000), []);
+  assert.deepEqual(startable(slow, [], 200000), [slow.turns[1]]);
+  const team = startRound({ target: "team", seats: [0, 1, 2, 3, 0] });
+  finishTurn(team.turns[0]);
+  assert.deepEqual(begin(team, [1]), [2, 3]);
+});
 test("desks can bring in a teammate, within a limit", () => {
   assert.deepEqual(
     mentioned("Next, @Grok and (@Muse). Mail a@codex.com"),
