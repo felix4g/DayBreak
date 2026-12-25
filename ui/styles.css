@@ -1410,3 +1410,9 @@ body:has(dialog[open]) {
 .limits strong {
   color: #b3372f;
 }
+.limits .between {
+  gap: 8px;
+}
+.limits .between small:last-child {
+  flex: none;
+}
