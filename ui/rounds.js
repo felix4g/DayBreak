@@ -41,9 +41,11 @@ function add(m, seat, part = "", by = -1) {
 // Turns that can start now. A desk has one turn at a time, and one local desk
 // at a time works on shared files.
 const PATIENCE = 180000;
+// A desk that answers from its own app holds up the others only briefly.
+export const late = (t, now = Date.now()) =>
+  !!t.ticket && now - t.sentAt > PATIENCE;
 export function startable(m, busy = [], now = Date.now()) {
-  // A desk that answers from its own app holds up the others only briefly.
-  const slow = (t) => t.ticket && now - t.sentAt > PATIENCE;
+  const slow = (t) => late(t, now);
   const active = live(m).map((t) => t.seat);
   const taken = new Set([...active, ...busy]);
   const ready = [];
@@ -74,7 +76,7 @@ export function startable(m, busy = [], now = Date.now()) {
 }
 export function finishTurn(turn) {
   turn.state = "done";
-  for (const k of ["ticket", "binding", "prompt", "sentAt", "woke", "byHand"]) delete turn[k];
+  for (const k of ["missed", "ticket", "binding", "prompt", "sentAt", "woke", "byHand"]) delete turn[k];
 }
 export function requeue(turn) {
   finishTurn(turn);

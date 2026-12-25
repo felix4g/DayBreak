@@ -888,7 +888,7 @@ const wake = async () => {
   assert.deepEqual(orders, [0, 1, 3, 0]);
   assert(
     lines().includes(
-      "Grok Bot could not reply. Grok Build reported: overloaded",
+      "Grok Bot could not reply. Grok Build reported: overloaded. To try again, write @Grok.",
     ),
   );
   assert(!cache.threads.general.meeting);
@@ -1018,6 +1018,54 @@ const wake = async () => {
   hold = null;
   app.window.close();
   console.log("PASS: a message during a round is reviewed and always has a reader");
+  // A paid API desk is reviewed again when a message continues a reopened
+  // round. Canceling changes nothing.
+  modesNow = ["cli", "api", "manual", "cli"];
+  collected = null;
+  hold = { 0: new Promise(() => {}) };
+  say4 = null;
+  await fresh();
+  await say("Plan the launch");
+  app.window.close();
+  hold = null;
+  app = run();
+  await wake();
+  orders = [];
+  const roundNow = () => JSON.stringify(cache.threads.general);
+  const untouched = roundNow();
+  qs("#say").value = "Keep it short";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("sendChat");
+  assert(qs("#modal").open);
+  assert(qs("#modal").textContent.includes("Grok Bot"));
+  qs("#modal").close();
+  await wake();
+  assert.deepEqual(orders, []);
+  assert.equal(roundNow(), untouched);
+  click("sendChat");
+  click("confirmChat");
+  for (let n = 0; n < 6; n++) await wake();
+  assert(orders.includes(1));
+  app.window.close();
+  // A folder that is away for a moment does not pause the round. One that
+  // stays away does, and the chat names it.
+  modesNow = ["cli", "folder", "folder", "cli"];
+  let away = 0;
+  collected = ({ seat }) => {
+    if (seat === 1 && away-- > 0) throw new Error("offline");
+    return {};
+  };
+  await fresh();
+  await say("Launch today?");
+  for (let n = 0; n < 4; n++) await wake();
+  away = 4;
+  for (let n = 0; n < 5; n++) await nextPoll();
+  assert.equal(cache.threads.general.meeting.error, "");
+  away = 5;
+  for (let n = 0; n < 5; n++) await nextPoll();
+  assert(qs("#round").textContent.includes("Check access to Grok Bot’s folder"));
+  app.window.close();
+  console.log("PASS: reopened rounds are reviewed and a brief folder problem is ignored");
   // Release requirement: one groupchat message reaches all four connected
   // desks in one visible thread. A working private chat is not enough.
   modesNow = ["cli", "folder", "folder", "cli"];

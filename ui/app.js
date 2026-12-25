@@ -25,6 +25,7 @@ import {
   INVITES,
   startRound,
   startable,
+  late,
   finishTurn,
   requeue,
   finished,
@@ -2350,11 +2351,15 @@ function workPacket(p, i) {
 }
 // Rounds that may start turns now, with the connections you approved.
 const approved = new Map();
-const approve = (room) =>
+// Rounds you started or continued since the app opened.
+const opened = new WeakSet();
+const approve = (room) => {
+  if (room.meeting) opened.add(room.meeting);
   approved.set(
     room,
     people.map((_, i) => identity(i)),
   );
+};
 let checkingReply = false;
 const draftChat = new Map(Object.entries(initial.drafts || {}));
 let saveTimer;
@@ -2798,7 +2803,11 @@ function turnRow(t) {
     "</strong>" +
     tag(
       t.ticket
-        ? (t.woke ? "Working in its app" : "Waiting for its app") +
+        ? (late(t)
+            ? "Late, still expected"
+            : t.woke
+              ? "Working in its app"
+              : "Waiting for its app") +
             " · " +
             elapsed(t.sentAt)
         : working(t)
@@ -2923,17 +2932,21 @@ function speakNow(reviewed) {
   // After a restart or a pause, your message also continues the round, so the
   // desks still to speak are checked with it.
   const paused = m && !approved.has(room);
-  if (paused && m.work) m.work = sharedFolder()?.id || "";
+  const work = paused && m.work ? sharedFolder()?.id || "" : m?.work;
   if (m && (wanted || paused)) {
     const rest = paused ? queued(m).map((t) => t.seat).filter(connected) : [],
       next = Array.from(new Set([...(wanted || []), ...rest])),
-      terms = consent(next, m.work);
+      terms = consent(next, work);
+    // Continuing a paused or reopened round reviews a paid API desk again.
+    // Answering a desk that asked you something does not.
+    const again = paused && (m.asks === undefined || !opened.has(m));
     if (
-      needsReview(next, m.work, m) &&
+      needsReview(next, work, again ? null : m) &&
       !terms.every((t) => reviewed?.includes(t))
     )
-      return shareSheet(next, topic, m.work, "Send now", "now");
+      return shareSheet(next, topic, work, "Send now", "now");
     for (const t of terms) agreed.add(t);
+    m.work = work;
   }
   if (modal.open) close();
   append(room, -1, topic, "", named ? seatsFor(target) : "team");
@@ -3270,7 +3283,16 @@ async function runTurn(room, m, turn) {
       if (/^Sign-in needed/.test(why)) detect();
       // One desk's problem does not stop the others from replying.
       if (room.meeting === m && m.turns.some((t) => t !== turn && t.state !== "done")) {
-        append(room, -2, roles[seat] + " could not reply. " + why);
+        append(
+          room,
+          -2,
+          roles[seat] +
+            " could not reply. " +
+            why.replace(/[.\s]*$/, ". ") +
+            "To try again, write @" +
+            roles[seat].split(" ")[0] +
+            ".",
+        );
         finishTurn(turn);
         settleRound(room);
       } else if (room.meeting === m) {
@@ -3307,6 +3329,7 @@ async function collectTurn(room, m, turn) {
   const current = () => turn.ticket === ticket && room.meeting === m;
   try {
     const r = await post("collect", { seat, ticket, binding });
+    delete turn.missed;
     if (!r.answer || !current()) return;
     const reply = receive(seat, r.answer);
     if (usageOut(reply.answer)) {
@@ -3322,7 +3345,12 @@ async function collectTurn(room, m, turn) {
     }
   } catch {
     if (!current()) return;
-    m.error = "Check access to this folder.";
+    // A synced folder can be away for a moment. Only a lasting problem pauses
+    // the round.
+    turn.missed = (turn.missed || 0) + 1;
+    if (turn.missed < 5) return;
+    delete turn.missed;
+    m.error = "Check access to " + roles[seat] + "’s folder.";
     approved.delete(room);
     chatChanged();
   }
