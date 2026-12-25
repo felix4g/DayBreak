@@ -25,9 +25,5 @@ jobs:
           open build/Daybreak.app
           for i in 1 2 3; do sleep 9; screencapture -x shots/$i.png || true; done
           pgrep -lx Daybreak
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: launch-shots
-          path: shots
-          retention-days: 3
+      - name: Look for the office in the picture
+        run: python3 scripts/look.py shots/3.png
