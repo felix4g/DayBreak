@@ -1156,6 +1156,7 @@ const wake = async () => {
   collected = ({seat}) => ({
     modifiedAt: fileTime,
     answer: '<!-- daybreak-usage {"plan_remaining_tokens":' + (1000 + seat) +
+      (seat === 2 ? ',"plan_used_percent":37.5' : '') +
       ',"input_tokens":3,"output_tokens":2} -->\nShared desk ' + seat,
   });
   await fresh();
@@ -1191,6 +1192,15 @@ const wake = async () => {
   click("connect", "nav ");
   for (let i = 0; i < 4; i++) assert.notEqual(evidence()[4*i+2], "—");
   assert.equal(evidence()[7], "Unknown", "No stale balance after an unreported reply");
+  assert.equal(evidence()[11], "62.5% left", "The dated window survives without the old token count");
+  assert.equal(cache.plans[2].at, fileTime, "An unreported reply cannot extend the lifetime");
+  modesNow[2] = "cli";
+  click("refresh");
+  await wake();
+  assert.equal(evidence()[11], "Unknown");
+  assert.equal(evidence()[9], "—");
+  assert.equal(evidence()[10], "—");
+  assert.notEqual(evidence()[6], "—");
   click("close");
   click("chat", "nav ");
   requests.length = 0;

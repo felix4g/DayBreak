@@ -693,3 +693,11 @@ test("Drive can add whitespace after the usage header", () => {
   assert.equal(report.plan.used, 37.5);
   assert.equal(report.answer, "Hello");
 });
+
+test("a Muse percentage probe cannot undo an explicit refusal", () => {
+  const marks = { 2: { at: 1000, until: 80000, holdUntilReset: true } };
+  const fresh = { 2: { at: 31, ...uses(97) } };
+  const modes = ["manual", "manual", "cli", "manual"];
+  assert.equal(cover(0, { modes, limits: mergeLimits(fresh, marks, 32000) }), null);
+  assert.equal(cover(0, { modes, limits: mergeLimits(fresh, marks, 80000) }), 2);
+});

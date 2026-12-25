@@ -122,6 +122,7 @@ static BOOL grokSignedIn(void){
 }
 // access is empty for an isolated text turn, or read / edit in the workspace.
 static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err){
+    NSString *binding=loginID(n);
     NSString *shared=nil;BOOL edit=[access isEqualToString:@"edit"];
     if(access.length && !(shared=workspacePath())){*err=@"The shared workspace is unavailable. Choose it again in Connections.";return nil;}
     if(shared&&(n==1||n==2)){*err=@"This desk replies in text and cannot open the shared workspace.";return nil;}
@@ -170,7 +171,10 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
             *err=why;return nil;
         }
         if(cli.terminationStatus!=0){*err=failure(n,@"not signed in");return nil;}
-        if(probe&&n==2)readMuseLimits(readText([NSData dataWithContentsOfFile:dest]));
+        if(probe&&n==2)@synchronized(stamps){
+            if(![binding isEqual:loginID(n)])return nil;
+            readMuseLimits(readText([NSData dataWithContentsOfFile:dest]));
+        }
         answer=probe?@"OK":readText([NSData dataWithContentsOfFile:dest]);
     } @finally {
         if(!probe)@synchronized(stamps){working[n]=nil;}
@@ -340,8 +344,11 @@ static NSDictionary *connection(NSInteger n){
     }
     if([kind isEqualToString:@"cli"]){
         NSString *error=nil;
-        if(callCLI(n,YES,@"",@"",&error))return @{@"mode":kind,@"label":toolName(n),@"binding":[prefs stringForKey:key(@"login-id",n)]?:toolName(n),
+        if(n==2?checkMuse(&error):callCLI(n,YES,@"",@"",&error)!=nil)
+            return @{@"mode":kind,@"label":toolName(n),@"binding":loginID(n),
            @"info":@"Signed in on this Mac. Replies come from your own account and use its plan limits."};
+        if([error hasPrefix:@"The tool took too long"])
+            return @{@"mode":@"manual",@"label":@"Check timed out",@"temporary":@YES,@"binding":loginID(n)};
         return @{@"mode":@"manual",@"label":@"Signed out",@"installed":@YES,@"info":[NSString stringWithFormat:@"%@ is installed but signed out.",toolName(n)]};
     }
     if([kind isEqualToString:@"api"])return @{@"mode":kind,@"label":n==1?@"Grok model API":@"Muse Spark API",
@@ -401,6 +408,24 @@ static void resultFor(NSInteger seat,NSDictionary *value,NSString *error,Reply r
         active[seat]=NO; jobs--;
         reply(value,error);
     });
+}
+static void beginLogin(NSInteger n){
+    @synchronized(stamps){
+        [prefs removeObjectForKey:key(@"limits",n)];
+        [prefs setObject:[NSUUID UUID].UUIDString forKey:key(@"login-id",n)];
+        [prefs setBool:NO forKey:key(@"manual",n)];
+        if(n==2){
+            lastMuseProbe=0;museProbeOK=NO;
+            [prefs setBool:YES forKey:key(@"direct",n)];
+        }
+    }
+}
+static void prepareSetup(BOOL four,NSDictionary *reports){
+    for(NSInteger i=0;i<4;i++){
+        NSDictionary *r=reports[@(i).stringValue];
+        if((i==2&&!four)||folderFor(i).length||[r[@"mode"] isEqual:@"cli"])continue;
+        beginLogin(i);
+    }
 }
 static BOOL openHelper(NSString *name){
     NSString *path=join([NSBundle mainBundle].resourcePath,[name stringByAppendingString:@".command"]);
@@ -575,16 +600,26 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
     if([action isEqual:@"connectAll"]){
         if(jobs){reply(nil,@"Wait for active work to finish.");return;}
         BOOL four=[p[@"includeMuse"] isEqual:@YES];
-        if(four&&(folderFor(1).length||folderFor(2).length)){
-            reply(nil,@"Your linked folders were kept. Use the individual sign-in buttons.");return;
-        }
-        if(!openHelper(four?@"Connect Four":@"Connect Everyone")){
-            reply(nil,@"Could not open the setup window.");return;
-        }
-        for(NSInteger i=0;i<4;i++)if((i!=2||four)&&!folderFor(i).length)
-            [prefs setBool:NO forKey:key(@"manual",i)];
-        if(four)[prefs setBool:YES forKey:key(@"direct",2)];
-        reply([NSDictionary dictionary],nil);
+        // A setup request needs a fresh sign-in check, even inside the polling window.
+        if(four)@synchronized(stamps){lastMuseProbe=0;museProbeOK=NO;}
+        reportConnections(^(id reports,NSString *problem){
+            if(problem){reply(nil,problem);return;}
+            if(jobs){reply(nil,@"Wait for active work to finish.");return;}
+            if(four&&(folderFor(1).length||folderFor(2).length)){
+                reply(nil,@"Your linked folders were kept. Use the individual sign-in buttons.");return;
+            }
+            for(NSInteger i=0;i<4;i++){
+                if(i==2&&!four)continue;
+                if([reports[@(i).stringValue][@"temporary"] boolValue]){
+                    reply(nil,@"Could not confirm the current sign-ins. Check again or connect one desk at a time.");return;
+                }
+            }
+            if(!openHelper(four?@"Connect Four":@"Connect Everyone")){
+                reply(nil,@"Could not open the setup window.");return;
+            }
+            prepareSetup(four,reports);
+            reply([NSDictionary dictionary],nil);
+        });
         return;
     }
     if([action isEqual:@"wake"]){
@@ -681,10 +716,7 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
         if(!openHelper([@"Connect " stringByAppendingString:toolName(n)])){
             reply(nil,@"Could not open the setup window.");return;
         }
-        [prefs removeObjectForKey:key(@"limits",n)];
-        [prefs setObject:[NSUUID UUID].UUIDString forKey:key(@"login-id",n)];
-        [prefs setBool:NO forKey:key(@"manual",n)];
-        if(n==2)[prefs setBool:YES forKey:key(@"direct",n)];
+        beginLogin(n);
         reply([NSDictionary dictionary],nil);
         return;
     }

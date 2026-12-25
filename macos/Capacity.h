@@ -70,9 +70,11 @@ static void readCodexLimits(NSDictionary *result){
 }
 // Ask the installed Codex for its limits over its local protocol. The input
 // stays open until it answers, because it stops when the input closes.
+static NSString *loginID(NSInteger n){return [prefs stringForKey:key(@"login-id",n)]?:toolName(n);}
 static void refreshCodexLimits(void){
     static long last=0;long now=(long)time(NULL);
     @synchronized(stamps){if(last&&now-last<30)return;last=now;}
+    NSString *binding=loginID(3);
     NSString *cmd=findCLI(3);int fds[2];
     if(!cmd||![mode(3) isEqual:@"cli"]||pipe(fds))return;
     fcntl(fds[1],F_SETFD,FD_CLOEXEC);
@@ -94,7 +96,10 @@ static void refreshCodexLimits(void){
                 for(NSUInteger j=0;j<lines.count;j++){
                     NSDictionary *msg=dictOf(decode(bytes(lines[j])));
                     if([numOf(msg[@"id"]) integerValue]!=2)continue;
-                    readCodexLimits(dictOf(msg[@"result"]));done=YES;
+                    @synchronized(stamps){
+                        if([binding isEqual:loginID(3)])readCodexLimits(dictOf(msg[@"result"]));
+                    }
+                    done=YES;
                 }
                 if(!alive)break;
             }
@@ -134,21 +139,43 @@ static void readMuseLimits(NSString *text){
         if(weekly==shortTerm)continue;
         [windows addObject:limitWindow(weekly?@"Weekly":@"5-hour",used,nil)];
     }
-    // Never keep a previous account's numbers after an unrecognised probe.
+    // A window percentage does not grant permission to resume after a refusal.
+    // Leave the original timestamp intact so repeated polls cannot extend it.
+    if([savedLimits(2)[@"limited"] boolValue])return;
     if(windows.count)saveLimits(2,windows,NO,nil);
     else [prefs removeObjectForKey:key(@"limits",2)];
 }
 static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err);
+static long lastMuseProbe=0;
+static BOOL museProbeOK=NO,museProbing=NO;
+static BOOL checkMuse(NSString **err){
+    long now=(long)time(NULL);
+    @synchronized(stamps){
+        if(lastMuseProbe&&now>=lastMuseProbe&&now-lastMuseProbe<30&&museProbeOK)return YES;
+        if(museProbing){*err=@"The tool took too long to reply.";return NO;}
+        museProbing=YES;
+    }
+    BOOL ok=NO;
+    NSString *binding=loginID(2);
+    @try {ok=callCLI(2,YES,@"",@"",err)!=nil;}
+    @finally {
+        @synchronized(stamps){
+            museProbing=NO;
+            if([binding isEqual:loginID(2)]){lastMuseProbe=now;museProbeOK=ok;}
+            else ok=NO;
+        }
+    }
+    return ok;
+}
 static NSDictionary *capacity(void){
     refreshCodexLimits();
     NSMutableDictionary *all=[NSMutableDictionary dictionary];
     for(NSInteger n=0;n<4;n+=3){NSDictionary *r=savedLimits(n);if(r)all[[NSString stringWithFormat:@"%ld",(long)n]]=r;}
     if([mode(2) isEqual:@"cli"]){
         NSString *err=nil;
-        if(callCLI(2,YES,@"",@"",&err)){
-            NSDictionary *r=savedLimits(2);
-            if(r)all[@"2"]=r;
-        }
+        BOOL ok=checkMuse(&err);
+        NSDictionary *r=savedLimits(2);
+        if(r&&(ok||[r[@"limited"] boolValue]))all[@"2"]=r;
     }
     return all;
 }

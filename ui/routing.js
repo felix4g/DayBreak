@@ -82,7 +82,7 @@ export function mergeLimits(fresh, marks, now = Date.now()) {
   const next = { ...fresh };
   for (const [seat, mark] of Object.entries(marks)) {
     const report = fresh[seat];
-    if (now > mark.until || (report && report.at * 1000 > mark.at)) {
+    if (now >= mark.until || (!mark.holdUntilReset && report && report.at * 1000 > mark.at)) {
       delete marks[seat];
       continue;
     }

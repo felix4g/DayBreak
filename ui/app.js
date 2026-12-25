@@ -1864,6 +1864,7 @@ async function pollTests() {
         ticket: check.ticket,
         binding: available[i].binding,
       });
+      if (currentCheck(i) !== check || route(i) !== "folder") continue;
       if (r.answer) checkResult(i, check, receive(i, r.answer, r.modifiedAt));
       else if (before === "waiting" && Date.now() - check.at > 1800000) {
         check.state = "failed";
@@ -1985,6 +1986,8 @@ function recordPlan(i, plan, at = Date.now()) {
   if (!plan && !plans[i]) return;
   // A newer reply without a balance must not keep an older token total live.
   if (plan) plans[i] = { ...plan, at, connection: identity(i) };
+  else if (plans[i]?.connection === identity(i) && Number.isFinite(plans[i].used))
+    delete plans[i].remaining; // Keep the dated window until reset without refreshing its age.
   else delete plans[i];
   applyLimits();
 }
@@ -2000,6 +2003,7 @@ function markSpent(i) {
   const until = Number(limits[i]?.resetsAt) * 1000;
   marks[i] = {
     connection: identity(i),
+    holdUntilReset: i === 2 && route(i) === "cli",
     at: Date.now(),
     until: until > Date.now() ? until : Date.now() + 3600000,
   };
@@ -2092,9 +2096,12 @@ function forgetConnection(i) {
 }
 function adoptConnections(next) {
   if (detected)
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 4; i++) {
+      if (next[i]?.temporary && available[i]?.mode === "cli" &&
+          next[i].binding === available[i].binding) next[i] = available[i];
       if (available[i]?.mode !== next[i]?.mode || available[i]?.binding !== next[i]?.binding)
         forgetConnection(i);
+    }
   available = next;
   detected = true;
   applyLimits();
@@ -2336,12 +2343,11 @@ async function checkFolders() {
         (t.binding && t.binding !== available[deskOf(t)].binding)
       )
         continue;
-      let r = await post("collect", {
-        seat: deskOf(t),
-        ticket,
-        binding: available[deskOf(t)].binding,
-      });
-      if (r.answer) r = receive(deskOf(t), r.answer, r.modifiedAt);
+      const seat = deskOf(t), binding = available[seat].binding;
+      let r = await post("collect", { seat, ticket, binding });
+      if (t.ticket !== ticket || deskOf(t) !== seat || route(seat) !== "folder" ||
+          available[seat].binding !== binding) continue;
+      if (r.answer) r = receive(seat, r.answer, r.modifiedAt);
       if (usageOut(r.answer) && t.ticket === ticket) {
         markSpent(deskOf(t));
         t.ticket = "";
@@ -3905,7 +3911,13 @@ document.addEventListener("click", async (e) => {
         break;
       case "setupFour":
       case "connectAll":
-        await post("connectAll", { includeMuse: a === "setupFour" });
+        b.disabled = true;
+        try {
+          await post("connectAll", { includeMuse: a === "setupFour" });
+          await detect();
+        } finally {
+          b.disabled = false;
+        }
         connect();
         settingUp = Date.now();
         tell("Finish in the setup window. This page updates by itself.");

@@ -111,6 +111,18 @@ int main(void){
         check(!err&&[muse[@"answer"] isEqual:@"muse read: hello muse"]&&[muse[@"usage"][0][@"input_tokens"] integerValue]==5,"Muse Code receives the message and its answer is read");
         check([connection(2)[@"mode"] isEqual:@"cli"],"a signed-in Muse Code is connected");
         check(!strstr(file(@"tools.env").UTF8String,"PAID"),"paid keys never reach the tools");
+        limitError(2);
+        NSDictionary *refusedMuse=savedLimits(2);
+        readMuseLimits(@"Weekly: 97% used");
+        check([savedLimits(2)[@"limited"] boolValue]&&[savedLimits(2)[@"at"] isEqual:refusedMuse[@"at"]],"a Muse probe cannot clear or prolong a refusal");
+        NSString *oldLogin=loginID(0),*connectedLogin=loginID(3),*museLogin=loginID(2);
+        saveLimits(0,@[],YES,nil);saveLimits(3,@[],YES,nil);
+        NSDictionary *reports=@{@"0":@{@"mode":@"manual"},@"1":@{@"mode":@"cli"},@"2":@{@"mode":@"manual"},@"3":@{@"mode":@"cli"}};
+        prepareSetup(NO,reports);
+        check(!savedLimits(0)&&![oldLogin isEqual:loginID(0)]&&[loginID(3) isEqual:connectedLogin]&&[savedLimits(3)[@"limited"] boolValue],"setup renews only missing sign-ins");
+        check([loginID(2) isEqual:museLogin]&&[savedLimits(2)[@"limited"] boolValue],"default setup does not touch Muse");
+        prepareSetup(YES,reports);
+        check(!savedLimits(2)&&![loginID(2) isEqual:museLogin]&&[loginID(3) isEqual:connectedLogin],"four-tool setup resets the missing Muse account");
         // The Grok Bot routine address and key.
         store=join(home,@"Projects.json");
         check(wakeAddress(@"https://api.grok.com/hook/1")&&!wakeAddress(@"http://api.grok.com/x")&&!wakeAddress(@"https://grok.com@evil.example/x")&&!wakeAddress(@"https://notgrok.com/x")&&!wakeAddress(@"https://me:pw@grok.com/x")&&!wakeAddress(@"https://grok.com:8443/x")&&!wakeAddress(@"https://grok.com/x?to=1")&&!wakeAddress(@"https://grok.com/x#a")&&!wakeAddress(@"https://grok.com/"),"only the provider's own address is accepted");
