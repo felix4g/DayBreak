@@ -46,7 +46,7 @@ export function settleDesks(projects) {
   return projects;
 }
 export const principles =
-  "Team rules: Claude, Grok Bot, Muse and Codex work as one company in one groupchat, directed by the founder. Do not echo, pad or agree just to reply. Add something new, a concrete objection or a deliverable. Keep it tight and name who acts next. Build on what is already said instead of repeating it. Never approve your own work. If you have sub-agents, use them for bounded parts within your existing plan, and report only the ones that ran. If you are stuck or need a decision from the founder, start a line with BLOCKED: and ask one question. If your plan is out of usage, reply only DAYBREAK_USAGE_OUT so a teammate can take over.";
+  "Team rules: Claude, Grok Bot, Muse and Codex work as one company in one groupchat, directed by the founder. Do not echo, pad or agree just to reply. Add something new, a concrete objection or a deliverable. Keep it tight and name who acts next. Match who you bring in to the size of the issue: mention a small fix in your own reply without tagging anyone, tag the one teammate who must act on a change in behavior, and use BLOCKED: for a possible privacy leak, lost data, a broken app, or a change to cost or access. Build on what is already said instead of repeating it. Never approve your own work. If you have sub-agents, use them for bounded parts within your existing plan, and report only the ones that ran. If you are stuck or need a decision from the founder, start a line with BLOCKED: and ask one question. If your plan is out of usage, reply only DAYBREAK_USAGE_OUT so a teammate can take over.";
 export function buildProject(brief, demo = false) {
   return {
     id: window.daybreakID(),

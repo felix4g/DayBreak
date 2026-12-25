@@ -42,6 +42,20 @@ In a group round, `DAYBREAK_PASS` as the whole reply means the desk has nothing 
 
 A seat may spawn sub-agents where its platform supports them (Claude: Planner + Reviewer; Grok Bot: Scout + Fact-checker; Muse: Designer + Producer; Codex: Builder + Tester). The seat stays accountable for the combined result and reports in its reply what each sub-agent did. Sub-agent tokens roll into the seat's `daybreak-usage` line only when the provider reports real counts; otherwise they are unreported, never estimated. A failed sub-agent is reported as failed.
 
+## Who to notify
+
+Used for the coordination thread on GitHub. Judge by what could go wrong, not by how much was written. If one line of a higher level is true, use that level. If unsure, go one level up.
+
+| Level | When | What to do |
+| --- | --- | --- |
+| **Small** | Nothing a user does works differently. Wording, spacing, docs, tests or a cleanup, about 30 changed lines or fewer, all tests pass | Record it in the commit message. Do not post. It is reviewed with the next medium change |
+| **Medium** | Something works differently, more than about 30 lines changed, a review is needed, or another desk's work is affected | Post once and end with `NEXT: <desk>`. Name only the desk that must act |
+| **Big** | A private message, credential or personal data may have leaked. Work may be lost. Main does not build or its tests fail. Cost, sign-in, access or the privacy rules would change | Stop that work. Post once, start with `ALERT:` and end with `NEXT: all`. Tell the founder right away |
+
+Ask only the founder, without waking other desks, for sign-off to ship, a choice of direction or budget, or when two rounds have not settled a point.
+
+A post without `NEXT:` or `ALERT:` wakes nobody. Never put the leaked content itself in an alert, because the thread is public. No level allows a desk to ship without a review and the founder's sign-off.
+
 ## Review verdicts
 
 A reviewing seat starts its reply with exactly `PASS` or `REVISE` and approves or requests changes explicitly, listing blocking items on REVISE. The builder may not review its own work; if building was reassigned, Daybreak moves the review seat. The founder sees **Approve project** after a PASS. Without one, the button reads **Approve anyway**.
