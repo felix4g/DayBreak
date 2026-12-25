@@ -21,7 +21,9 @@ export function prepareRestore(snapshot, current) {
       invalid();
     ids.add(p.id);
     p.tasks.forEach((t, i) => {
-      if (t?.seat !== [0, 1, 2, 3, 0][i] || typeof t.answer !== "string")
+      // Task seats may differ from the outline after token-aware routing
+      // or failover; any real seat is valid, the stage order is fixed.
+      if (![0, 1, 2, 3].includes(t?.seat) || typeof t.answer !== "string")
         invalid();
       if (t.ticket)
         t.error =
@@ -64,5 +66,6 @@ export function prepareRestore(snapshot, current) {
     drafts,
     draft: typeof next.draft === "string" ? next.draft : "",
     chatOpen: next.chatOpen !== false,
+    exhausted: current.exhausted || {},
   };
 }
