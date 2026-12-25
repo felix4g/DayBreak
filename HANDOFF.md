@@ -10,6 +10,7 @@ What Optimus/Muse changed in this pass — please review/approve (reviewer ≠ b
 - Groupchat is the home surface (nav first, default open): seat cards show live status (connected/working/waiting/out of usage), measured usage today, remaining unknown, and each seat's sub-agent team. `@mentions`, Everyone meeting and one ordered thread were already here.
 - In-thread approval bar: built-by / reviewed-by / verdict, founder Approve or Request changes without leaving the groupchat. `settleReviewer` moves the review seat if building was reassigned.
 - Routing and takeover (`ui/routing.js`): Claude Code merged this with its own version. Work moves on plan limits the providers report, not on token counts. Only an exact `DAYBREAK_USAGE_OUT` reply or a tool's own limit report marks a desk out. A takeover is stored in `task.by`, never in `task.seat`, because Recovery needs the original seat.
+- Chat rounds (`ui/rounds.js`): founder messages during a round, parallel desks and desk mentions with a limit. The design comes from Grok Bot's router in PR 2.
 - Sub-agent teams in UI/data model, seat packets, chat agenda and folder setup guides; SYNC.md gained status/failover, sub-agent and review-verdict protocol.
 - README reframed as the infrastructure baseline with canonical seat table; boilerplate/ linked as the exportable template; AGENTS.md now covers all four seats.
 

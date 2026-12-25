@@ -297,22 +297,28 @@ const wake = async () => {
   click("sendChat");
   click("confirmChat");
   await wake();
-  assert.deepEqual(orders, [0, 1]);
+  // Claude opens, then the other three work side by side.
+  assert.deepEqual(orders, [0, 1, 2, 3]);
   assert(qs("#round").textContent.includes("Waiting"));
-  assert(cache.threads[cache.current].meeting.ticket);
+  const waiting = () =>
+    cache.threads[cache.current].meeting.turns
+      .filter((t) => t.ticket)
+      .map((t) => t.seat);
+  assert.deepEqual(waiting(), [1, 2]);
   const poll = async () => {
     for (let fn of app.window.pollers) await fn();
     await wake();
   };
   await poll();
-  assert.deepEqual(orders, [0, 1]);
+  assert.deepEqual(waiting(), [1, 2]);
   replySeat = 1;
   await poll();
-  assert.deepEqual(orders, [0, 1, 2]);
-  assert(prompts.at(-1).includes("Grok Bot: Folder result 1"));
+  assert.deepEqual(waiting(), [2]);
+  assert.deepEqual(orders, [0, 1, 2, 3]);
   replySeat = 2;
   await poll();
   assert.deepEqual(orders, [0, 1, 2, 3, 0]);
+  assert(prompts.at(-1).includes("Grok Bot: Folder result 1"));
   assert(prompts.at(-1).includes("Muse: Folder result 2"));
   assert(prompts.at(-1).includes("Codex: record for stage 4"));
   assert(!cache.threads[cache.current].meeting);
@@ -587,13 +593,35 @@ const wake = async () => {
   await say("@Claude @Grok @Muse @Codex start");
   for (let n = 0; n < 4; n++) await wake();
   assert.deepEqual(orders, [0, 1, 2]);
+  const thread = () => cache.threads.general;
   const feed = cache.threads.general.feed.map((m) => m.text);
   assert(feed.includes(say4[0]));
   assert(feed.includes("Grok Bot had nothing to add."));
   assert(!feed.includes("DAYBREAK_PASS"));
   assert(cache.threads.general.meeting.error.includes("Muse needs your answer"));
   assert(requests[0].prompt.includes("Do not echo, pad or agree"));
-  console.log("PASS: desks pass, stay concise and pause when blocked");
+  // Answering needs no second review. Muse replies, then the round goes on.
+  say4 = { 2: "Using the sun logo. @Claude please check the page." };
+  qs("#say").value = "The sun logo";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("sendChat");
+  for (let n = 0; n < 6; n++) await wake();
+  assert.deepEqual([...orders].slice(0, 3), [0, 1, 2]);
+  assert.deepEqual([...orders].slice(3).sort(), [0, 2, 3]);
+  assert(requests.at(-1).prompt.includes("Founder: The sun logo"));
+  assert(!thread().meeting);
+  assert(
+    thread().feed.some((m) => m.text === "Muse asked Claude to join."),
+  );
+  // One brief can be discussed or assigned from the groupchat.
+  say4 = null;
+  click("direction");
+  qs('[data-action="preset"][data-v="1"]').click();
+  assert(qs("#plan").value.startsWith("New direction: game"));
+  click("assignPlan");
+  assert(cache.projects[0].brief.startsWith("New direction: game"));
+  assert(qs("#modal").textContent.includes("Run team"));
+  console.log("PASS: desks pass, ask, bring in teammates and take answers mid-round");
   app.window.close();
 })().catch((e) => {
   console.error(e);

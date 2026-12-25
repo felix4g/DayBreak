@@ -11,8 +11,8 @@ const jobs = [
 ];
 export const seatsFor = (target) =>
   target === "team" ? [0, 1, 2, 3, 0] : target.split(",").map(Number);
-// A mention only routes a turn when it starts the founder's message.
-// Mentions in an agent's reply are never executed.
+// The founder's mentions route a turn only at the start of a message. See
+// rounds.js for mentions in a desk's reply.
 export function recipients(text, selection) {
   let rest = text.trimStart();
   const seats = [];
@@ -39,16 +39,14 @@ export function transcript(feed) {
     .join("\n\n")
     .slice(-14000);
 }
-export function agenda(project, feed, meeting, workspace = "") {
-  const seat = meeting.seats[meeting.index];
-  const from = meeting.covers?.[meeting.index];
-  const summary =
-    meeting.target === "team" && meeting.index === meeting.seats.length - 1;
+export function agenda(project, feed, meeting, turn, workspace = "") {
+  const { seat, from } = turn;
+  const summary = turn.part === "close";
   const task = summary
     ? "Close the meeting. Resolve disagreements, name the decision and assign the next actions."
-    : seat === 0 && meeting.target === "team"
+    : turn.part === "open"
       ? "Open this discussion with a short recommendation and give the team one specific issue to resolve."
-      : "Contribute your own expertise. Address the founder and any relevant teammate by name. Respond to prior points and identify a next step.";
+      : "Contribute your own expertise. Respond to prior points and identify a next step.";
   const projectData =
     project && !project.demo
       ? [
@@ -72,9 +70,10 @@ export function agenda(project, feed, meeting, workspace = "") {
       (workspace
         ? "Do your part of the work now, then report what you did, the files involved and what is left, in under 250 words. "
         : "Keep your reply under 130 words. ") +
-      (meeting.seats.length > 1 && !summary
+      (meeting.turns.length > 1 && !summary
         ? "If you have nothing new to add, reply only DAYBREAK_PASS. "
         : "") +
+      "Write @Claude, @Grok, @Muse or @Codex only when you need that desk to reply next. It gives them a turn, and a round allows few of these. " +
       "Contributions are shared with the team on their next turn. Make no claim of unverified actions.",
     principles,
     workspace

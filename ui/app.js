@@ -18,6 +18,20 @@ import {
   planLimits,
   subTeams,
 } from "./routing.js";
+import {
+  INVITES,
+  startRound,
+  startable,
+  finishTurn,
+  requeue,
+  finished,
+  invite,
+  interrupt,
+  reopen,
+  live,
+  queued,
+} from "./rounds.js";
+import { presets } from "./presets.js";
 import { importProject } from "./import.js";
 const initial = window.daybreakState;
 const $ = (s) => document.querySelector(s),
@@ -161,8 +175,7 @@ const todayRows = () => {
 };
 function liveStatus(i) {
   if (spent(limits[i])) return ["Out of usage", "warn"];
-  if (inMeeting(i) && chatRoom().meeting?.ticket)
-    return ["Waiting for reply", "now"];
+  if (turnOf(i)?.ticket) return ["Waiting for reply", "now"];
   if (inMeeting(i) || running.has("chat-" + i)) return ["Working", "busy"];
   if (project?.tasks.some((t) => deskOf(t) === i && t.ticket && !t.answer))
     return ["Waiting for reply", "now"];
@@ -884,15 +897,31 @@ function chooseProject(p) {
   save();
   return true;
 }
-function makeProject(demo = false) {
-  let value = demo ? sampleBrief : $("#brief")?.value.trim();
+// Describe the work once, then discuss it or start the project workflow.
+function direction() {
+  show(
+    "New direction",
+    '<div class="row presets">' +
+      presets
+        .map(([name], i) => btn("preset", name, "secondary tiny", i))
+        .join("") +
+      '</div><label>Your brief<textarea id="plan" rows="7" maxlength="3000">' +
+      esc($("#say").value.trim() || presets[0][1]) +
+      '</textarea></label><p class="detail">Discuss it first, or assign it now. Assigning runs plan, research and design, build and review, then comes back to you.</p><div class="actions">' +
+      btn("assignPlan", "Assign the team", "primary", "", "play") +
+      btn("discuss", "Discuss first", "secondary", "", "messages-square") +
+      "</div>",
+  );
+}
+function makeProject(demo = false, brief = "") {
+  let value = demo ? sampleBrief : brief || $("#brief")?.value.trim();
   if (!value) {
     $("#brief")?.focus();
     tell("Add a project brief first.");
     return;
   }
   let p = buildProject(value, demo);
-  if (!demo && $("#brief")) {
+  if (!demo && !brief && $("#brief")) {
     $("#brief").value = "";
     draft = "";
   }
@@ -1855,6 +1884,7 @@ setInterval(checkFolders, 4600);
 // provider turns. The queue can resume after a restart, never auto-spending
 // on new turns across a restart or after changing an approved route.
 const threads = initial.threads || {};
+for (const t of Object.values(threads)) if (t) t.meeting = reopen(t.meeting);
 const threadKey = () => (project && !project.demo ? project.id : "general");
 function chatRoom() {
   return (threads[threadKey()] ??= { feed: [], unread: 0, meeting: null });
@@ -1876,7 +1906,6 @@ function workPacket(p, i) {
   );
 }
 let autoMeeting = null,
-  meetingBusy = false,
   checkingReply = false;
 const draftChat = new Map(Object.entries(initial.drafts || {}));
 let saveTimer;
@@ -1891,13 +1920,9 @@ document.addEventListener("input", (e) => {
   }
 });
 const groupRound = () => chatRoom().meeting?.target === "team";
-function who(m) {
-  return m?.seats[m.index];
-}
-function inMeeting(i) {
-  let m = chatRoom().meeting;
-  return who(m) === i && (meetingBusy || !!m?.ticket);
-}
+const turnOf = (i) => live(chatRoom().meeting).find((t) => t.seat === i);
+const inMeeting = (i) => !!turnOf(i);
+const working = (t) => running.has("chat-" + t.seat) && !t.ticket;
 function openTeam(open = true, remember = true) {
   if (!open) setWide(false);
   if (open && document.body.classList.contains("zoom")) viewMode();
@@ -1939,14 +1964,20 @@ function chatHint() {
   const text = !target
     ? "Use @Claude, @Grok, @Muse, @Codex or @all."
     : target === "team"
-      ? "All four · Claude opens and summarizes in five turns."
-      : addressed(target) + " · Replies stay visible to the team.";
+      ? busy
+        ? "Everyone still to speak will read this."
+        : "All four · Claude opens, the others work side by side, Claude sums up."
+      : busy
+        ? addressed(target) + " joins this round."
+        : addressed(target) + " · Replies stay visible to the team.";
   $("#workRow").hidden = !sharedFolder();
   $("#workName").textContent = sharedFolder()?.name || "";
-  $("#chatHint").textContent = (busy ? "Draft for later. " : "") + text;
+  $("#chatHint").textContent = text;
   const btn = $("[data-action=sendChat]");
-  btn.disabled = busy || !target;
-  btn.title = busy ? "Finish this round to send" : "Review message (⌘ Return)";
+  btn.disabled = !target;
+  btn.title = busy ? "Send now (⌘ Return)" : "Review message (⌘ Return)";
+  if (btn.lastChild)
+    btn.lastChild.textContent = busy ? "Send" : "Review & send";
   $all("#chatPeople button").forEach((b, i) =>
     b.setAttribute(
       "aria-pressed",
@@ -1987,24 +2018,34 @@ $("#say").addEventListener("input", () => {
 $("#say").addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
     e.preventDefault();
-    if (!chatRoom().meeting) reviewChat();
+    reviewChat();
   }
 });
 $("#audience").addEventListener("change", chatHint);
-function skipTurn() {
+const findTurn = (id) =>
+  chatRoom().meeting?.turns.find((t) => t.id === id && t.state !== "done");
+function skipTurn(id) {
   const room = chatRoom(),
-    m = room.meeting;
-  if (!m || meetingBusy) return;
-  const n = who(m);
-  append(room, -2, roles[n] + " skipped by the founder. No reply recorded.");
-  m.index++;
-  Object.assign(m, { ticket: "", binding: "", prompt: "", error: "" });
-  if (m.index === m.seats.length) {
-    room.meeting = null;
-    autoMeeting = null;
-  }
+    m = room.meeting,
+    turn = findTurn(id);
+  if (!turn || working(turn)) return;
+  append(
+    room,
+    -2,
+    roles[turn.seat] + " skipped by the founder. No reply recorded.",
+  );
+  finishTurn(turn);
+  m.error = "";
+  settleRound(room);
   chatChanged();
   if (room.meeting && autoMeeting) advanceChat();
+}
+function settleRound(room) {
+  const m = room.meeting;
+  if (!m || !finished(m) || m.asks !== undefined) return;
+  room.meeting = null;
+  autoMeeting = null;
+  tell("Team discussion complete.");
 }
 // In-thread approval loop: peer review verdict + founder decision, without
 // leaving the groupchat. The builder never reviews its own work.
@@ -2056,8 +2097,7 @@ function renderApproval() {
 }
 function renderChat() {
   const room = chatRoom(),
-    m = room.meeting,
-    seat = who(m);
+    m = room.meeting;
   $("#unread").hidden = !room.unread;
   $("#unread").textContent = String(room.unread || "");
   if ($("#teamroom").hidden) return;
@@ -2081,7 +2121,7 @@ function renderChat() {
         " · Sub-agent team: " +
         esc(subTeams[i].join(" + ")) +
         '" class="seatCard ' +
-        (seat === i ? "speaking" : "") +
+        (inMeeting(i) ? "speaking" : "") +
         (spent(limits[i]) ? " out" : "") +
         '">' +
         portrait(i) +
@@ -2152,60 +2192,106 @@ function renderChat() {
       "</div>";
   $("#round").hidden = !m;
   if (m) {
-    const waiting = m.ticket
-      ? "Waiting for a folder reply"
-      : meetingBusy
-        ? "Working"
-        : m.error
-          ? "Needs attention"
-          : route(seat) === "manual"
-            ? "App handoff"
-            : "Paused";
+    const now = live(m).length ? live(m) : queued(m).slice(0, 1),
+      busy = now.some(working);
     $("#round").innerHTML =
-      '<div class="between"><strong>' +
-      roles[seat] +
-      " · " +
-      (m.index + 1) +
-      " of " +
-      m.seats.length +
-      "</strong>" +
-      tag(waiting, meetingBusy ? "busy" : "now") +
-      "</div>" +
+      now.map(turnRow).join("") +
       (m.error ? "<small>" + esc(m.error) + "</small>" : "") +
       '<div class="actions">' +
-      (!meetingBusy && !m.ticket && route(seat) !== "manual"
+      (!autoMeeting && queued(m).length && m.asks === undefined
         ? btn("resumeChat", "Continue", "primary tiny")
         : "") +
-      (!meetingBusy
-        ? btn(
-            "manualChat",
-            m.ticket ? "View handoff" : "App handoff",
-            "secondary tiny",
-          )
-        : "") +
-      (autoMeeting && meetingBusy
+      (autoMeeting && busy && queued(m).length
         ? btn("pauseChat", "Pause after reply", "flat tiny")
         : "") +
-      (!meetingBusy && cover(seat, { modes: modes(), limits }) !== null
-        ? btn(
-            "coverChat",
-            "Hand to " +
-              roles[cover(seat, { modes: modes(), limits })].split(" ")[0],
-            "flat tiny",
-            cover(seat, { modes: modes(), limits }),
-          )
-        : "") +
-      (!meetingBusy && m.index + 1 < m.seats.length
-        ? btn("skipChat", "Skip turn", "flat tiny")
-        : "") +
-      (!meetingBusy ? btn("stopChat", "End round", "flat tiny") : "") +
-      "</div>";
+      btn("stopChat", "End round", "flat tiny") +
+      "<small>" +
+      m.turns.filter((t) => t.state === "done").length +
+      " of " +
+      m.turns.length +
+      " done</small></div>";
   }
   if (atEnd) log.scrollTop = log.scrollHeight;
   icons();
 }
+// One line per desk that is working, waiting or up next.
+function turnRow(t) {
+  const manual = route(t.seat) === "manual",
+    to = cover(t.seat, {
+      modes: modes(),
+      limits,
+      busy: live(chatRoom().meeting).map((o) => o.seat),
+    });
+  return (
+    '<div class="turn"><div class="between"><strong>' +
+    roles[t.seat] +
+    "</strong>" +
+    tag(
+      t.ticket
+        ? "Waiting for a folder reply"
+        : working(t)
+          ? "Working"
+          : manual
+            ? "App handoff"
+            : "Up next",
+      working(t) ? "busy" : "now",
+    ) +
+    "</div>" +
+    (working(t)
+      ? ""
+      : '<div class="actions">' +
+        btn(
+          "manualChat",
+          t.ticket ? "View handoff" : "App handoff",
+          "secondary tiny",
+          t.id,
+        ) +
+        (to === null
+          ? ""
+          : btn(
+              "coverChat",
+              "Hand to " + roles[to].split(" ")[0],
+              "flat tiny",
+              t.id + "-" + to,
+            )) +
+        btn("skipChat", "Skip", "flat tiny", t.id) +
+        "</div>") +
+    "</div>"
+  );
+}
+// During a round or a project run, a message goes straight to the thread.
+function speakNow() {
+  const room = chatRoom(),
+    m = room.meeting,
+    topic = $("#say").value.trim(),
+    target = chatTarget();
+  if (!topic || !target) return $("#say").focus();
+  const named = target !== "team";
+  append(room, -1, topic, named ? "To " + addressed(target) : "Everyone");
+  $("#say").value = "";
+  draftChat.delete(threadKey());
+  $("#audience").value = "team";
+  if (!m) {
+    chatChanged();
+    return tell("Shared. Each desk reads it at its next step.");
+  }
+  // Answering a blocked desk also restarts the round.
+  const asked = m.asks !== undefined;
+  const everyone = /^@(all|team)\b/i.test(topic);
+  interrupt(m, named ? seatsFor(target) : everyone ? [0, 1, 2, 3] : null);
+  if (asked || live(m).length === 0)
+    autoMeeting ??= { room, connections: people.map((_, i) => identity(i)) };
+  chatChanged();
+  advanceChat();
+}
 function reviewChat(resume = false) {
   const m = chatRoom().meeting;
+  if (!resume && !$("#say").value.trim()) return $("#say").focus();
+  const inProject =
+    !project?.demo &&
+    (automation ||
+      project?.tasks.some((t, i) => t.ticket || running.has(project.id + i)));
+  if (!resume && !samplePlaying && (m || inProject)) return speakNow();
   if (
     samplePlaying ||
     automation ||
@@ -2214,11 +2300,11 @@ function reviewChat(resume = false) {
     (!project?.demo && project?.tasks.some((t) => t.ticket))
   )
     return tell("Wait for active work or pause the project first.");
-  if (!resume && !$("#say").value.trim()) return $("#say").focus();
-  if (!resume && m) return;
   const target = resume ? m.target : chatTarget();
   if (!target) return tell("Check the names at the start of your message.");
-  const seats = resume ? m.seats.slice(m.index) : seatsFor(target);
+  const seats = resume
+    ? m.turns.filter((t) => t.state !== "done").map((t) => t.seat)
+    : seatsFor(target);
   show(
     "Share with the team",
     '<div class="chatPreview">' +
@@ -2238,11 +2324,13 @@ function reviewChat(resume = false) {
         )
         .join("") +
       takeoverNote +
-      '<p class="detail">Daybreak shares your topic, recent messages and relevant project updates with each listed desk. Messages stay in this team thread for later turns. Manual handoffs wait for you.</p>' +
+      '<p class="detail">Daybreak shares your topic, recent messages and relevant project updates with each listed desk and any teammate they ask to join. Messages stay in this team thread for later turns. Manual handoffs wait for you.</p>' +
       '<div class="note">Up to ' +
       seats.length +
       (seats.length === 1 ? " reply" : " replies") +
-      " may use plan limits or paid API credits. Folder messages are saved as plain text.</div>" +
+      ", plus up to " +
+      INVITES +
+      " if desks ask each other to join, may use plan limits or paid API credits. Folder messages are saved as plain text.</div>" +
       (sharedFolder() && (resume ? m.work : $("#workMode").checked)
         ? '<div class="note">' + workspaceNote() + "</div>"
         : "") +
@@ -2261,13 +2349,12 @@ function beginChat(resume) {
     const target = chatTarget(),
       topic = $("#say").value.trim();
     if (room.meeting || !topic || !target) return;
-    room.meeting = {
+    room.meeting = startRound({
       target,
       topic,
       seats: seatsFor(target),
-      index: 0,
       work: $("#workMode").checked ? sharedFolder()?.id || "" : "",
-    };
+    });
     append(
       room,
       -1,
@@ -2281,6 +2368,7 @@ function beginChat(resume) {
   if (!room.meeting) return;
   // Resuming was reviewed against the workspace that is selected now.
   if (room.meeting.work) room.meeting.work = sharedFolder()?.id || "";
+  room.meeting.error = "";
   autoMeeting = { room, connections: people.map((_, i) => identity(i)) };
   close();
   advanceChat();
@@ -2292,10 +2380,15 @@ function chatChanged() {
   if ($("#connections")) connect();
   if ($("#usage")) usageView($("#usage").dataset.scope);
 }
-function acceptChat(room, m, answer, mode, usage) {
-  if (!answer?.trim() || room.meeting !== m || room !== chatRoom())
+function acceptChat(room, m, turn, answer, mode, usage) {
+  if (
+    !answer?.trim() ||
+    room.meeting !== m ||
+    room !== chatRoom() ||
+    turn.state === "done"
+  )
     return false;
-  const i = who(m),
+  const i = turn.seat,
     source =
       mode === "manual"
         ? "App handoff"
@@ -2315,28 +2408,35 @@ function acceptChat(room, m, answer, mode, usage) {
           : "Team chat reply received.",
       at: Date.now(),
     };
-  m.index++;
-  m.ticket = "";
-  m.error = "";
-  m.prompt = "";
-  m.binding = "";
-  if (m.index === m.seats.length) {
-    room.meeting = null;
+  finishTurn(turn);
+  if (blocked(answer)) {
+    m.asks = i;
+    m.error = roles[i] + " needs your answer. Reply below.";
     autoMeeting = null;
-    tell("Team discussion complete.");
-  } else if (blocked(answer)) {
-    m.error = roles[i] + " needs your answer. Reply, or continue the round.";
-    autoMeeting = null;
+  } else {
+    const joined = invite(
+      m,
+      i,
+      answer,
+      people.map((_, n) => n).filter((n) => route(n) !== "manual"),
+    );
+    for (const seat of joined)
+      append(room, -2, roles[i] + " asked " + roles[seat] + " to join.");
   }
+  settleRound(room);
   return true;
 }
-function coverTurn(room, m, reason, to) {
-  const from = who(m);
-  to ??= cover(from, { modes: modes(), limits });
+function coverTurn(room, turn, reason, to) {
+  const from = turn.seat;
+  to ??= cover(from, {
+    modes: modes(),
+    limits,
+    busy: live(room.meeting).map((t) => t.seat),
+  });
   if (to === null) return false;
-  m.covers = { ...m.covers, [m.index]: m.covers?.[m.index] ?? from };
-  m.seats[m.index] = to;
-  Object.assign(m, { ticket: "", binding: "", prompt: "", error: "" });
+  requeue(turn);
+  turn.from ??= from;
+  turn.seat = to;
   append(
     room,
     -2,
@@ -2344,130 +2444,133 @@ function coverTurn(room, m, reason, to) {
   );
   return true;
 }
+// Start every turn that can run now. Replies call this again.
 async function advanceChat() {
   const room = chatRoom(),
     m = room.meeting;
-  if (
-    !m ||
-    meetingBusy ||
-    m.ticket ||
-    !autoMeeting ||
-    autoMeeting.room !== room
-  ) {
-    chatChanged();
-    return;
-  }
-  if (spent(limits[who(m)])) {
-    if (!coverTurn(room, m, roles[who(m)] + " is out of plan usage.")) {
-      m.error =
-        "Every connected desk is out of plan usage. Continue after a reset.";
-      autoMeeting = null;
-      chatChanged();
-      return;
-    }
-  }
-  const seat = who(m),
-    mode = route(seat);
-  if (autoMeeting.connections[seat] !== identity(seat)) {
-    m.error = "Connection changed. Review the remaining desks.";
+  if (!m || !autoMeeting || autoMeeting.room !== room) return chatChanged();
+  const stop = (message) => {
+    m.error = message;
     autoMeeting = null;
     chatChanged();
-    return;
+  };
+  if (m.work && sharedFolder()?.id !== m.work)
+    return stop("The shared workspace changed. Review the remaining desks.");
+  for (const turn of queued(m))
+    if (
+      spent(limits[turn.seat]) &&
+      !coverTurn(room, turn, roles[turn.seat] + " is out of plan usage.")
+    )
+      return stop(
+        "Every connected desk is out of plan usage. Continue after a reset.",
+      );
+  const busy = people.map((_, i) => i).filter((i) => running.has("chat-" + i));
+  const ready = startable(m, busy);
+  if (ready.some((t) => autoMeeting.connections[t.seat] !== identity(t.seat)))
+    return stop("Connection changed. Review the remaining desks.");
+  for (const turn of ready) {
+    turn.prompt = agenda(
+      project,
+      room.feed,
+      m,
+      turn,
+      m.work && sharedFolder().name,
+    );
+    turn.state = "live";
   }
-  if (m.work && sharedFolder()?.id !== m.work) {
-    m.error = "The shared workspace changed. Review the remaining desks.";
-    autoMeeting = null;
-    chatChanged();
-    return;
-  }
-  m.prompt = agenda(project, room.feed, m, m.work && sharedFolder().name);
-  m.error = "";
-  if (mode === "manual") {
-    chatChanged();
-    return;
-  }
-  const key = "chat-" + seat;
-  meetingBusy = true;
+  chatChanged();
+  await Promise.all(ready.map((turn) => runTurn(room, m, turn)));
+}
+async function runTurn(room, m, turn) {
+  const seat = turn.seat,
+    mode = route(seat),
+    key = "chat-" + seat;
+  // An app handoff waits here for the founder to paste the reply.
+  if (mode === "manual") return;
   running.add(key);
   chatChanged();
   try {
     const r = await post("run", {
       seat,
       mode,
-      prompt: m.prompt,
+      prompt: turn.prompt,
       binding: available[seat]?.binding || "",
       ...(m.work ? access(seat, -1, m.work) : {}),
     });
     if (r.ticket) {
-      m.ticket = r.ticket;
-      m.sentAt = Date.now();
-      m.binding = available[seat].binding;
+      turn.ticket = r.ticket;
+      turn.sentAt = Date.now();
+      turn.binding = available[seat].binding;
     } else if (usageOut(r.answer)) throw Error("Limit reached.");
-    else if (!acceptChat(room, m, r.answer, mode, r.usage))
+    else if (
+      room.meeting === m &&
+      !acceptChat(room, m, turn, r.answer, mode, r.usage)
+    )
       throw Error("No usable reply.");
   } catch (e) {
+    requeue(turn);
     // The next pass hands the turn to a desk that has usage left.
     if (limited(e)) markSpent(seat);
     else {
-      m.error = e.message || "Check this connection.";
+      m.error = roles[seat] + ": " + (e.message || "Check this connection.");
       autoMeeting = null;
     }
   } finally {
     running.delete(key);
-    meetingBusy = false;
     chatChanged();
   }
-  if (room.meeting && !m.ticket && autoMeeting) await advanceChat();
+  if (room.meeting === m && autoMeeting) await advanceChat();
 }
 async function collectChat() {
   const room = chatRoom(),
     m = room.meeting;
-  if (!m?.ticket || checkingReply) return;
-  const seat = who(m),
-    ticket = m.ticket;
-  if (route(seat) !== "folder" || available[seat].binding !== m.binding) return;
+  if (!m || checkingReply) return;
   checkingReply = true;
   try {
-    const r = await post("collect", { seat, ticket, binding: m.binding });
-    if (
-      !r.answer ||
-      m.ticket !== ticket ||
-      room !== chatRoom() ||
-      room.meeting !== m
-    )
-      return;
-    const reply = receive(seat, r.answer);
-    if (usageOut(reply.answer)) {
-      markSpent(seat);
-      m.ticket = "";
-      if (!autoMeeting)
-        m.error = roles[seat] + " is out of plan usage. Continue to hand over.";
-      chatChanged();
-      await advanceChat();
-      return;
-    }
-    if (acceptChat(room, m, reply.answer, "folder", reply.usage)) {
-      if ($("#chatReply") && !$("#chatReply").value) close();
-      await advanceChat();
-    }
-  } catch {
-    // The founder may have skipped this speaker during the check.
-    if (m.ticket !== ticket || room.meeting !== m) return;
-    m.error = "Check access to this folder.";
-    autoMeeting = null;
-    chatChanged();
+    for (const turn of live(m)) await collectTurn(room, m, turn);
   } finally {
     checkingReply = false;
   }
 }
+async function collectTurn(room, m, turn) {
+  const { seat, ticket, binding } = turn;
+  if (!ticket || route(seat) !== "folder") return;
+  if (available[seat].binding !== binding) return;
+  // The founder may skip this speaker during the check.
+  const current = () =>
+    turn.ticket === ticket && room.meeting === m && room === chatRoom();
+  try {
+    const r = await post("collect", { seat, ticket, binding });
+    if (!r.answer || !current()) return;
+    const reply = receive(seat, r.answer);
+    if (usageOut(reply.answer)) {
+      markSpent(seat);
+      requeue(turn);
+      if (!autoMeeting)
+        m.error = roles[seat] + " is out of plan usage. Continue to hand over.";
+      chatChanged();
+      await advanceChat();
+    } else if (acceptChat(room, m, turn, reply.answer, "folder", reply.usage)) {
+      if ($("#chatReply") && !$("#chatReply").value) close();
+      await advanceChat();
+    }
+  } catch {
+    if (!current()) return;
+    m.error = "Check access to this folder.";
+    autoMeeting = null;
+    chatChanged();
+  }
+}
 setInterval(collectChat, 4600);
-function manualChat() {
+function manualChat(id) {
   const room = chatRoom(),
     m = room.meeting,
-    i = who(m);
-  if (!m || meetingBusy) return;
+    turn = findTurn(id),
+    i = turn?.seat;
+  if (!turn || working(turn)) return;
   const prompt =
-    m.prompt || agenda(project, room.feed, m, m.work && sharedFolder()?.name);
+    turn.prompt ||
+    agenda(project, room.feed, m, turn, m.work && sharedFolder()?.name);
   const url =
     i === 1
       ? "grokbot://app/v1/prompt?text=" +
@@ -2475,9 +2578,9 @@ function manualChat() {
       : people[i][4];
   show(
     roles[i] + " handoff",
-    (m.ticket
+    (turn.ticket
       ? "<small>Waiting for " +
-        esc(m.ticket) +
+        esc(turn.ticket) +
         ".reply.md in the selected folder.</small>"
       : "") +
       '<details><summary>Read shared context</summary><div class="pre" id="shareText">' +
@@ -2489,7 +2592,7 @@ function manualChat() {
       '">Open ' +
       roles[i] +
       '</a></div><label>Paste the reply<textarea rows="5" id="chatReply" maxlength="64000"></textarea></label>' +
-      btn("replyChat", "Share reply with the team", "primary", m.index),
+      btn("replyChat", "Share reply with the team", "primary", id),
   );
   $("#chatReply")._round = m;
 }
@@ -2583,10 +2686,10 @@ document.addEventListener("click", async (e) => {
         await restorePoint();
         break;
       case "coverChat": {
-        const room = chatRoom(),
-          m = room.meeting;
-        if (!m || meetingBusy) break;
-        coverTurn(room, m, "You handed it over.", i);
+        const [id, to] = v.split("-").map(Number),
+          turn = findTurn(id);
+        if (!turn || working(turn)) break;
+        coverTurn(chatRoom(), turn, "You handed it over.", to);
         beginChat(true);
         break;
       }
@@ -2598,7 +2701,7 @@ document.addEventListener("click", async (e) => {
         paint();
         break;
       case "skipChat":
-        skipTurn();
+        skipTurn(i);
         break;
       case "wideChat":
         setWide(!document.body.classList.contains("wideChat"));
@@ -2606,12 +2709,26 @@ document.addEventListener("click", async (e) => {
       case "mention":
         mention(v);
         break;
-      case "direction": {
-        const say = $("#say");
-        say.value =
-          "@all New direction — What we're making: … Type (animation/game/website/app/content/research/other): … For whom: … Done looks like: … Budget/stop rule: … Deadline: … Constraints: …";
-        say.focus();
-        say.dispatchEvent(new Event("input"));
+      case "direction":
+        direction();
+        break;
+      case "preset":
+        $("#plan").value = presets[i][1];
+        $("#plan").focus();
+        break;
+      case "discuss":
+      case "assignPlan": {
+        const text = $("#plan").value.trim();
+        if (!text) return $("#plan").focus();
+        if (a === "assignPlan") {
+          makeProject(false, text);
+          break;
+        }
+        close();
+        openTeam(true);
+        $("#say").value = text;
+        $("#say").dispatchEvent(new Event("input"));
+        reviewChat();
         break;
       }
       case "chat":
@@ -2633,16 +2750,17 @@ document.addEventListener("click", async (e) => {
         await copy($("#shareText").textContent);
         break;
       case "manualChat":
-        manualChat();
+        manualChat(i);
         break;
       case "replyChat": {
         const m = chatRoom().meeting,
+          turn = findTurn(i),
           t = $("#chatReply");
-        if (!m || t._round !== m || m.index !== i || meetingBusy) {
+        if (!turn || t._round !== m || working(turn)) {
           tell("A new reply arrived. Copy this draft before closing.");
           break;
         }
-        if (!acceptChat(chatRoom(), m, t.value, "manual", null)) {
+        if (!acceptChat(chatRoom(), m, turn, t.value, "manual", null)) {
           tell("Paste the agent’s reply first.");
           break;
         }
@@ -2651,12 +2769,10 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "stopChat":
-        if (!meetingBusy) {
-          autoMeeting = null;
-          chatRoom().meeting = null;
-          append(chatRoom(), -2, "The founder ended the discussion.");
-          chatChanged();
-        }
+        autoMeeting = null;
+        chatRoom().meeting = null;
+        append(chatRoom(), -2, "The founder ended the discussion.");
+        chatChanged();
         break;
       case "pauseChat":
         autoMeeting = null;
@@ -2912,7 +3028,7 @@ document.addEventListener("click", async (e) => {
         }
         b.disabled = true;
         try {
-          if (chatRoom().meeting?.ticket && who(chatRoom().meeting) === i) {
+          if (turnOf(i)?.ticket) {
             tell("End the current chat round before changing its folder.");
             break;
           }

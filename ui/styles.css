@@ -1302,9 +1302,6 @@ body:has(dialog[open]) {
   min-height: 38px;
   height: 40px;
 }
-#teamroom:has(#round:not([hidden])) #compose > .between {
-  display: none;
-}
 #round {
   background: #f8f8ff;
   gap: 6px;
@@ -1425,3 +1422,22 @@ body:has(dialog[open]) {
 #approvalBar[hidden] { display: none; }
 #approvalBar small { color: var(--muted); }
 .wideChat #chatPeople .seatCard { flex-direction: column; }
+.turn {
+  display: grid;
+  gap: 6px;
+}
+.turn + .turn {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+#round {
+  max-height: 32vh;
+  overflow: auto;
+}
+#round > .actions {
+  align-items: center;
+}
+.presets {
+  flex-wrap: wrap;
+  gap: 6px;
+}
