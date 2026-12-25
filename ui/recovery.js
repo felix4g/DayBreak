@@ -1,3 +1,4 @@
+import { readable } from "./conversation.js";
 import { settleDesks } from "./team.js";
 // Restore content without reactivating a provider or rewinding usage.
 export function prepareRestore(snapshot, current) {
@@ -40,13 +41,10 @@ export function prepareRestore(snapshot, current) {
     if (thread) {
       if (
         !Array.isArray(thread.feed) ||
-        thread.feed.some(
-          (m) =>
-            ![-2, -1, 0, 1, 2, 3].includes(m?.seat) ||
-            typeof m.text !== "string",
-        )
+        thread.feed.some((m) => ![-2, -1, 0, 1, 2, 3].includes(m?.seat))
       )
         invalid();
+      thread.feed = readable(thread.feed);
       if (thread.meeting)
         thread.feed.push({
           seat: -2,

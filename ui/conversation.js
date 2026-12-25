@@ -32,8 +32,11 @@ export function recipients(text, selection) {
 }
 const author = (i) =>
   i === -1 ? "Founder" : i === -2 ? "Project update" : roles[i];
+// A saved entry without text would stop every prompt that quotes the chat.
+export const readable = (feed) =>
+  (Array.isArray(feed) ? feed : []).filter((m) => typeof m?.text === "string");
 export function transcript(feed) {
-  return feed
+  return readable(feed)
     .slice(-18)
     .map((m) => author(m.seat) + ": " + m.text.slice(0, 2200))
     .join("\n\n")

@@ -1186,6 +1186,39 @@ const wake = async () => {
   assert.equal(Object.keys(cache.threads).filter((k) => k.startsWith("dm-") && cache.threads[k].feed?.length).length, 0);
   app.window.close();
   console.log("PASS: one groupchat message reaches all four desks, with handoffs, late replies and a follow-up after reopening");
+  // An entry saved without text, by an older version, must not stop messages.
+  // A round that was stuck behind it continues with the next one.
+  modesNow = ["cli", "cli", "manual", "cli"];
+  const stuck = (text) => ({ seat: 0, source: "App handoff", at: 1, ...text });
+  const turn = (id, seat, part = "") => ({ id, seat, part, by: -1, state: "queued" });
+  cache = {
+    schema: 2, projects: [], current: "", ledger: [],
+    threads: {
+      general: {
+        feed: [{ seat: -1, text: "hello all", at: 1 }, stuck({ text: "Fine" }), stuck()],
+        unread: 0,
+        meeting: { target: "team", topic: "hello all", next: 3, error: "", work: "",
+          turns: [turn(1, 0, "open"), turn(2, 1)] },
+      },
+      "dm-0": { feed: [{ seat: -1, text: "hi", at: 1 }, stuck()], unread: 0, meeting: null },
+    },
+  };
+  say4 = { 0: "- Hi", 1: "- Hi", 3: "- Hi" };
+  requests = [];
+  app = run();
+  await wake();
+  if (qs("#teamroom").hidden) click("chat", "nav ");
+  qs('#chatPeople [data-v="0"]').click();
+  await say("are you there?");
+  assert.equal(requests.length, 1, "a private message is sent");
+  assert.equal(cache.threads["dm-0"].feed.at(-1).text, "- Hi");
+  qs("#chatPeople button").click();
+  await say("anyone?");
+  for (let n = 0; n < 6; n++) await wake();
+  assert(requests.some((r) => r.seat === 1), "the stuck round continues");
+  assert(cache.threads.general.feed.every((m) => typeof m.text === "string"));
+  app.window.close();
+  console.log("PASS: a chat entry without text never stops messages");
 })().catch((e) => {
   console.error(e);
   if (app) console.error(qs("body").textContent.trim().slice(0, 850));

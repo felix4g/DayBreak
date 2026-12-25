@@ -5,6 +5,7 @@ import {
   agenda,
   privateAgenda,
   transcript,
+  readable,
   passed,
   blocked,
 } from "./conversation.js";
@@ -2264,7 +2265,11 @@ setInterval(checkFolders, 4600);
 // provider turns. The queue can resume after a restart, never auto-spending
 // on new turns across a restart or after changing an approved route.
 const threads = initial.threads || {};
-for (const t of Object.values(threads)) if (t) t.meeting = reopen(t.meeting);
+for (const t of Object.values(threads))
+  if (t) {
+    t.feed = readable(t.feed);
+    t.meeting = reopen(t.meeting);
+  }
 const threadKey = () => (project && !project.demo ? project.id : "general");
 // Each desk also has a private thread. It stays the same across projects and
 // no other desk receives it.
@@ -3130,8 +3135,21 @@ const busyNow = () =>
           (t, k) => running.has(project.id + k) && deskOf(t) === i,
         ),
     );
-// Start every turn that can run now. Replies call this again.
+// Start every turn that can run now. Replies call this again. A message that
+// cannot be sent always says so.
 async function advanceChat(room) {
+  const m = room.meeting;
+  try {
+    await stepChat(room);
+  } catch (e) {
+    console.error(e);
+    if (!m || room.meeting !== m) return;
+    m.error = "Your message could not be sent. " + (e?.message || "");
+    approved.delete(room);
+    chatChanged();
+  }
+}
+async function stepChat(room) {
   const m = room.meeting,
     connections = approved.get(room),
     alone = isPrivate(room);
@@ -3172,10 +3190,12 @@ async function advanceChat(room) {
   const ready = startable(m, busyNow());
   if (ready.some((t) => connections[t.seat] !== identity(t.seat)))
     return stop("Connection changed. Review the remaining desks.");
-  for (const turn of ready) {
-    turn.prompt = promptFor(room, turn);
+  // Every prompt is ready before any desk counts as working.
+  const prompts = ready.map((turn) => promptFor(room, turn));
+  ready.forEach((turn, i) => {
+    turn.prompt = prompts[i];
     turn.state = "live";
-  }
+  });
   chatChanged();
   await Promise.all(ready.map((turn) => runTurn(room, m, turn)));
 }
