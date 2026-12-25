@@ -532,7 +532,7 @@ function usageView(scope = "all") {
             .join("") +
           "</details>"
         : "") +
-      "<small>Manual counts are user supplied. Folder counts come from the sync client. Sample projects, imports, failed attempts and activity outside Daybreak are excluded.</small>" +
+      "<small>Folder counts come from the sync client. Sample projects, imports, failed attempts and activity outside Daybreak are excluded.</small>" +
       btn("connect", "Manage connections", "secondary", "", "cable"),
   );
 }
@@ -752,8 +752,9 @@ const connected = (i) => route(i) !== "manual";
 const offline = () => people.map((_, i) => i).filter((i) => !connected(i));
 const names = (list) =>
   new Intl.ListFormat("en").format(list.map((i) => roles[i]));
-const manual = "App handoff",
-  modeLabel = (i) => available[i]?.label || manual;
+const modeLabel = (i) => available[i]?.label || "Not connected";
+// Replies pasted by hand in earlier versions keep an honest name.
+const sourceName = (s) => (s === "App handoff" ? "Pasted reply" : s || "");
 function resetRun() {
   automation = null;
   approvedRoutes = null;
@@ -819,7 +820,7 @@ function stateOf(i) {
     if (t.error) return ["Check", "warn"];
     if (t.ticket) return ["Sent to folder", "now"];
     return [
-      p.demo ? "Sample" : route(i) === "manual" ? "Handoff" : "Ready",
+      p.demo ? "Sample" : connected(i) ? "Ready" : "Not connected",
       "now",
     ];
   }
@@ -847,7 +848,7 @@ function stepbutton(p, i) {
     s = t.answer
       ? i === 4
         ? verdict(p)
-        : t.source
+        : sourceName(t.source)
       : busy
         ? "Working"
         : t.error
@@ -910,13 +911,11 @@ function workpanel() {
           ? btn("resume", "Resume demo", "primary")
           : !p.demo &&
               !automation &&
-              open.some(
-                (i) =>
-                  route(deskOf(p.tasks[i])) !== "manual" && !p.tasks[i].ticket,
-              )
+              offline().length < people.length &&
+              open.some((i) => !p.tasks[i].ticket)
             ? btn("run", "Run team", "primary", "", "play")
             : automation
-              ? btn("stop", "Pause handoffs", "secondary tiny")
+              ? btn("stop", "Pause", "secondary tiny")
               : "")
       : btn(
           p.approved ? "export" : "board",
@@ -1251,7 +1250,7 @@ function listRoutes() {
         "</small></div>" +
         tag(
           route(i) === "manual"
-            ? "Manual"
+            ? "Not connected"
             : route(i) === "folder"
               ? "Folder"
               : route(i) === "cli"
@@ -1267,12 +1266,12 @@ function reviewRoutes() {
   show(
     "Run team",
     listRoutes() +
-      '<p class="detail">Continue automatically through the enabled desks. Each receives the brief, recent project chat and relevant earlier replies. App handoffs pause for your input. The review always comes back to you for approval.</p><div class="note">These requests can use plan limits or paid API credits. Keep this window open. Folder tasks write plain text to your selected folders.</div>' +
+      '<p class="detail">Continue automatically through the enabled desks. Each receives the brief, recent project chat and relevant earlier replies. A connected desk covers for one that is not connected. The review always comes back to you for approval.</p><div class="note">These requests can use plan limits or paid API credits. Keep this window open. Folder tasks write plain text to your selected folders.</div>' +
       takeoverNote +
       (sharedFolder()
         ? '<div class="note">' + workspaceNote() + "</div>"
         : "") +
-      btn("confirmRun", "Start handoffs", "primary", "", "play"),
+      btn("confirmRun", "Start", "primary", "", "play"),
   );
 }
 function editRevision(i) {
@@ -1316,7 +1315,7 @@ function task(i) {
   if (t.answer) {
     html +=
       '<div class="between">' +
-      tag(t.source, "ok") +
+      tag(sourceName(t.source), "ok") +
       btn("copyOutput", "Copy reply", "flat tiny", i, "copy") +
       '</div><div class="pre long">' +
       esc(t.answer) +
@@ -1356,52 +1355,32 @@ function task(i) {
     if (t.error) html += '<div class="note">' + esc(t.error) + "</div>";
     if (t.ticket)
       html +=
-        '<div class="note">Waiting for <b>' +
-        esc(t.ticket) +
-        ".reply.md</b> in the " +
+        "<p>Waiting for " +
         name +
-        " folder. Leave the office open for automatic pickup, or paste the response below.</div>" +
-        btn("newticket", "Reset folder handoff", "secondary tiny", i);
-    else if (routeMode !== "manual")
+        "’s app. The reply arrives here by itself.</p>" +
+        btn("newticket", "Stop waiting", "secondary tiny", i);
+    else if (!connected(n))
+      html +=
+        "<p>" +
+        name +
+        " isn’t connected. " +
+        esc(available[n]?.info || "") +
+        "</p>" +
+        btn("connect", "Connect", "primary", "", "cable");
+    else
       html += btn(
         "single",
         routeMode === "folder"
-          ? "Write assignment to folder"
+          ? "Send to " + name
           : "Run with " + esc(modeLabel(n)),
         "primary",
         i,
         "play",
       );
     html +=
-      '<p class="detail">Copy the assignment into ' +
-      name +
-      ', send it there, then bring the reply back here. The next desk will receive the relevant work.</p><details><summary>Read assignment</summary><div class="pre mt" id="prompt">' +
+      '<details><summary>Read assignment</summary><div class="pre mt" id="prompt">' +
       esc(prompt) +
-      '</div></details><div class="actions">' +
-      btn(
-        "copy",
-        "Copy assignment",
-        routeMode === "manual" ? "primary" : "secondary",
-        i,
-        "copy",
-      ) +
-      (n === 1
-        ? '<a class="btn secondary" href="grokbot://app/v1/prompt?text=' +
-          (prompt.length <= 1000 ? encodeURIComponent(prompt) : "") +
-          '">Open Grok Bot</a>'
-        : '<a class="btn secondary" href="' +
-          people[n][4] +
-          '" target="_blank" rel="noopener noreferrer">Open ' +
-          name +
-          "</a>") +
-      "</div>";
-    if (n === 1)
-      html +=
-        "<small>" +
-        (prompt.length <= 1000
-          ? "With the app installed, this can prefill the primary Bot’s empty message box. Review before sending."
-          : "This assignment is too long to prefill. Paste it into your research Bot.") +
-        "</small>";
+      "</div></details>";
     const to = cover(n, {
       modes: modes(),
       limits,
@@ -1417,12 +1396,6 @@ function task(i) {
         '">Hand this step to ' +
         roles[to] +
         "</button>";
-    html +=
-      "<label>" +
-      name +
-      '’s reply<textarea id="response" rows="6" maxlength="64000" placeholder="Paste the completed work here."></textarea></label>' +
-      '<details><summary>Record token counts if known</summary><div class="row"><label>Input<input type="number" min="0" id="inCount"></label><label>Output<input type="number" min="0" id="outCount"></label></div></details>' +
-      btn("accept", "Save reply & continue", "primary", i, "check");
   }
   html += btn("board", "Project board", "flat");
   show(t.name, html);
@@ -2077,14 +2050,6 @@ function guide(i) {
 function repaintAfter(i) {
   save();
   if (!modal.open) return;
-  if (
-    workingDialog === i &&
-    $("#response")?.value.trim() &&
-    project.tasks[i].answer
-  ) {
-    tell("A reply arrived. Your draft is still here to copy.");
-    return;
-  }
   if ($("#usage")) refreshUsagePanel();
   else if (workingDialog === i) task(i);
   else if (modal.querySelector("h1")?.textContent === "Project board") board();
@@ -2117,11 +2082,11 @@ function chooseDesk(p, i) {
   const t = p.tasks[i],
     now = deskOf(t);
   if (i === 4) settleReviewer(p);
-  if (spent(limits[now])) {
-    if (automation !== p.id)
-      return (
-        roles[now] + " is out of plan usage. Hand this step to another desk."
-      );
+  if (!connected(now) || spent(limits[now])) {
+    const why =
+      roles[now] +
+      (connected(now) ? " is out of plan usage." : " isn’t connected.");
+    if (automation !== p.id) return why + " Hand this step to another desk.";
     const to = cover(now, {
       modes: modes(),
       limits,
@@ -2130,8 +2095,12 @@ function chooseDesk(p, i) {
       first: i === 3 ? [0, 3] : [],
     });
     if (to === null)
-      return "Every connected desk that can do this is out of plan usage. Run the team again after a reset.";
-    handOver(p, i, to, roles[now] + " is out of plan usage.");
+      return connected(now)
+        ? "Every connected desk that can do this is out of plan usage. Run the team again after a reset."
+        : why +
+            (i === 4 ? " The builder cannot review its own work." : "") +
+            " Connect another desk, then run the team again.";
+    handOver(p, i, to, why);
   } else if (i === 3 && t.by === undefined && automation === p.id) {
     const best = builder({ modes: modes(), limits });
     if (best !== now)
@@ -2185,7 +2154,7 @@ async function dispatch(i) {
       !finish(p, i, r.answer, modeLabel(n), r.usage ?? null, route(n))
     )
       throw Error(
-        "No usable reply. Check the connection or use the app handoff.",
+        "No usable reply. Check the connection and try again.",
       );
   } catch (e) {
     if (limited(e)) {
@@ -2223,13 +2192,7 @@ function advance() {
   }
   for (let i of jobs) {
     let t = p.tasks[i];
-    if (
-      route(deskOf(t)) !== "manual" &&
-      !t.ticket &&
-      !t.error &&
-      !running.has(p.id + i)
-    )
-      dispatch(i);
+    if (!t.ticket && !t.error && !running.has(p.id + i)) dispatch(i);
   }
 }
 async function checkFolders() {
@@ -2600,6 +2563,13 @@ function renderSetup() {
       "</strong> can’t reply yet.</span>" +
       btn("connect", "Connect", "primary tiny", "", "cable");
 }
+// Desks are asked for phrases. A longer reply is folded and nothing is lost.
+// A question for you is never folded.
+const unfolded = new WeakSet();
+const wordy = (msg) =>
+  msg.seat >= 0 &&
+  !blocked(msg.text) &&
+  (msg.text.length > 320 || msg.text.split("\n").length > 6);
 function renderChat() {
   const room = chatRoom(),
     m = room.meeting;
@@ -2707,13 +2677,23 @@ function renderChat() {
               : "") +
             "</strong><time>" +
             esc(when) +
-            '</time></div><div class="bubble">' +
-            esc(msg.text) +
+            '</time></div><div class="bubble' +
+            (wordy(msg) && !unfolded.has(msg) ? " folded" : "") +
+            '">' +
+            esc(founder ? msg.text : msg.text.replace(/^[ \t]*[-*][ \t]+/gm, "• ")) +
             "</div>" +
             '<div class="between"><small>' +
-            esc(msg.source) +
+            esc(sourceName(msg.source)) +
             "</small>" +
             '<div class="row">' +
+            (wordy(msg)
+              ? btn(
+                  "unfold",
+                  unfolded.has(msg) ? "Show less" : "Show all",
+                  "flat tiny",
+                  i,
+                )
+              : "") +
             (!founder && !alone
               ? btn(
                   "mention",
@@ -2767,8 +2747,7 @@ function renderChat() {
 }
 // One line per desk that is working, waiting or up next.
 function turnRow(t) {
-  const manual = route(t.seat) === "manual",
-    to =
+  const to =
       privateSeat !== null
         ? null
         : cover(t.seat, {
@@ -2791,8 +2770,8 @@ function turnRow(t) {
             elapsed(t.sentAt)
         : working(t)
           ? "Working"
-          : manual
-            ? "App handoff"
+          : !connected(t.seat)
+            ? "Not connected"
             : deskTaken(t.seat)
               ? "Finishing other work"
               : "Up next",
@@ -2802,12 +2781,9 @@ function turnRow(t) {
     (working(t)
       ? ""
       : '<div class="actions">' +
-        btn(
-          "manualChat",
-          t.ticket ? "View handoff" : "App handoff",
-          "secondary tiny",
-          t.id,
-        ) +
+        (connected(t.seat)
+          ? ""
+          : btn("connect", "Connect", "primary tiny", "", "cable")) +
         (to === null
           ? ""
           : btn(
@@ -2822,13 +2798,13 @@ function turnRow(t) {
   );
 }
 // A private message goes straight to that desk. You already chose who gets it.
-function speakPrivate(resume, byHand = false) {
+function speakPrivate(resume) {
   const room = chatRoom(),
     seat = privateSeat,
     topic = $("#say").value.trim();
   if (!resume && !topic) return $("#say").focus();
   // Never let a message go nowhere. Your draft stays in the box.
-  if (!connected(seat) && !byHand) return needsSetup([seat], !resume);
+  if (!connected(seat)) return needsSetup([seat]);
   if (!resume) {
     append(room, -1, topic, "", [seat]);
     $("#say").value = "";
@@ -2844,7 +2820,6 @@ function speakPrivate(resume, byHand = false) {
   }
   const m = room.meeting;
   if (!m) return;
-  if (byHand) for (const t of queued(m)) t.byHand = true;
   if (m.work) m.work = sharedFolder()?.id || "";
   m.error = "";
   approve(room);
@@ -2852,18 +2827,23 @@ function speakPrivate(resume, byHand = false) {
   $("#messages").scrollTop = $("#messages").scrollHeight;
   advanceChat(room);
 }
-function needsSetup(seats, byHand = false) {
+function needsSetup(seats) {
   show(
     names(seats) + (seats.length > 1 ? " aren’t" : " isn’t") + " connected",
     "<p>Nothing was sent. Your message is still in the box. Connect " +
       (seats.length > 1 ? "them" : roles[seats[0]]) +
       " once and replies arrive here by themselves.</p>" +
-      '<div class="actions">' +
-      btn("connect", "Connect", "primary", "", "cable") +
-      (byHand
-        ? btn("byHand", "Copy and paste instead", "flat", seats[0])
-        : "") +
-      "</div>",
+      seats
+        .map(
+          (i) =>
+            '<p class="detail"><strong>' +
+            roles[i] +
+            ":</strong> " +
+            esc(available[i]?.info || "Not connected.") +
+            "</p>",
+        )
+        .join("") +
+      btn("connect", "Connect", "primary", "", "cable"),
   );
 }
 // During a round or a project run, a message goes straight to the thread.
@@ -3071,12 +3051,7 @@ function acceptChat(room, m, turn, answer, mode, usage) {
   if (!answer?.trim() || room.meeting !== m || turn.state === "done")
     return false;
   const i = turn.seat,
-    source =
-      mode === "manual"
-        ? "App handoff"
-        : mode === "folder"
-          ? "Folder reply"
-          : modeLabel(i);
+    source = mode === "folder" ? "Folder reply" : modeLabel(i);
   if (passed(answer)) append(room, -2, roles[i] + " had nothing to add.");
   else append(room, i, answer.trim(), source, [turn.by ?? -1]);
   const said = passed(answer) ? null : room.feed.at(-1);
@@ -3164,7 +3139,7 @@ async function advanceChat(room) {
     return stop("The shared workspace changed. Review the remaining desks.");
   // A desk that lost its connection does not hold up the others.
   for (const turn of queued(m))
-    if (!connected(turn.seat) && !turn.byHand) {
+    if (!connected(turn.seat)) {
       append(room, -2, roles[turn.seat] + " can’t reply yet. Open Connections.");
       finishTurn(turn);
     }
@@ -3218,7 +3193,6 @@ async function runTurn(room, m, turn) {
   const seat = turn.seat,
     mode = route(seat),
     key = "chat-" + seat;
-  // An app handoff waits here for the founder to paste the reply.
   if (mode === "manual") return;
   running.add(key);
   chatChanged();
@@ -3318,10 +3292,8 @@ async function collectTurn(room, m, turn) {
         m.error = roles[seat] + " is out of plan usage. Continue to hand over.";
       chatChanged();
       await advanceChat(room);
-    } else if (acceptChat(room, m, turn, reply.answer, "folder", reply.usage)) {
-      if ($("#chatReply")?._round === m && !$("#chatReply").value) close();
+    } else if (acceptChat(room, m, turn, reply.answer, "folder", reply.usage))
       await advanceChat(room);
-    }
   } catch {
     if (!current()) return;
     // A synced folder can be away for a moment. Only a lasting problem pauses
@@ -3335,44 +3307,6 @@ async function collectTurn(room, m, turn) {
   }
 }
 setInterval(collectChat, 4600);
-function manualChat(id) {
-  const room = chatRoom(),
-    m = room.meeting,
-    turn = findTurn(id),
-    i = turn?.seat;
-  if (!turn || working(turn)) return;
-  const prompt = turn.prompt || promptFor(room, turn);
-  const url =
-    i === 1
-      ? "grokbot://app/v1/prompt?text=" +
-        (prompt.length <= 1000 ? encodeURIComponent(prompt) : "")
-      : people[i][4];
-  show(
-    roles[i] + " handoff",
-    (turn.ticket
-      ? "<small>Waiting for " +
-        esc(turn.ticket) +
-        ".reply.md in the selected folder.</small>"
-      : "") +
-      '<details><summary>Read shared context</summary><div class="pre" id="shareText">' +
-      esc(prompt) +
-      '</div></details><div class="actions">' +
-      btn("copyChat", "Copy message", "secondary", "", "copy") +
-      '<a class="btn secondary" href="' +
-      esc(url) +
-      '">Open ' +
-      roles[i] +
-      '</a></div><label>Paste the reply<textarea rows="5" id="chatReply" maxlength="64000"></textarea></label>' +
-      btn(
-        "replyChat",
-        privateSeat === null ? "Share reply with the team" : "Add reply",
-        "primary",
-        id,
-      ),
-  );
-  $("#chatReply")._round = m;
-}
-
 function rooms(open) {
   const list = $("#roomList");
   if (open)
@@ -3526,26 +3460,10 @@ document.addEventListener("click", async (e) => {
       case "copyMsg":
         await copy(chatRoom().feed[i].text);
         break;
-      case "copyChat":
-        await copy($("#shareText").textContent);
-        break;
-      case "manualChat":
-        manualChat(i);
-        break;
-      case "replyChat": {
-        const m = chatRoom().meeting,
-          turn = findTurn(i),
-          t = $("#chatReply");
-        if (!turn || t._round !== m || working(turn)) {
-          tell("A new reply arrived. Copy this draft before closing.");
-          break;
-        }
-        if (!acceptChat(chatRoom(), m, turn, t.value, "manual", null)) {
-          tell("Paste the agent’s reply first.");
-          break;
-        }
-        close();
-        advanceChat(chatRoom());
+      case "unfold": {
+        const msg = chatRoom().feed[i];
+        if (!unfolded.delete(msg)) unfolded.add(msg);
+        renderChat();
         break;
       }
       case "stopChat":
@@ -3650,7 +3568,7 @@ document.addEventListener("click", async (e) => {
         break;
       case "import": {
         if (automation || running.size) {
-          tell("Pause handoffs and finish active work before importing.");
+          tell("Pause the team and finish active work before importing.");
           break;
         }
         const file = await post("import");
@@ -3669,34 +3587,11 @@ document.addEventListener("click", async (e) => {
       case "task":
         task(i);
         break;
-      case "copy":
-        await copy(workPacket(p, i));
-        break;
       case "copyOutput":
         await copy(p.tasks[i].answer);
         break;
       case "copyGuide":
         await copy($("#guide").textContent);
-        break;
-      case "accept":
-        const inBox = $("#inCount"),
-          outBox = $("#outCount");
-        const manualCounts =
-          inBox.value || outBox.value
-            ? {
-                input_tokens: inBox.valueAsNumber,
-                output_tokens: outBox.valueAsNumber,
-              }
-            : null;
-        if (manualCounts && !countTokens(-1, "manual", manualCounts)) {
-          tell("Enter both whole numbers or leave both blank.");
-          break;
-        }
-        if (finish(p, i, $("#response").value, "App handoff", manualCounts)) {
-          close();
-          advance();
-          if (!automation || !pending(p).length) board();
-        } else tell("Paste the completed reply first.");
         break;
       case "approve":
         if (p.tasks[4].answer) {
@@ -3799,10 +3694,6 @@ document.addEventListener("click", async (e) => {
       case "testAll":
         await testAll();
         break;
-      case "byHand":
-        close();
-        speakPrivate(false, true);
-        break;
       case "museCode":
         show(
           "Muse Code",
@@ -3883,7 +3774,7 @@ document.addEventListener("click", async (e) => {
           break;
         }
         if (running.size || automation || probing.size) {
-          tell("Pause handoffs and wait for active requests first.");
+          tell("Pause the team and wait for active requests first.");
           break;
         }
         b.disabled = true;

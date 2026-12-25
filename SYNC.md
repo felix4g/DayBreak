@@ -33,7 +33,7 @@ When a sync client has authoritative counts, it can put this optional first line
 
     <!-- daybreak-usage {"input_tokens":120,"output_tokens":48,"total_tokens":168} -->
 
-Replace the sample values with provider data. Omit the line if unavailable. Daybreak does not estimate tokens from reply length. App handoffs can record user-supplied counts on the project reply form. The ledger tracks reported usage rather than remaining plan capacity. Claude cache writes and reads are counted with its ordinary input. Codex cached tokens are already included in input. The demo, imports, failed calls and external activity are excluded.
+Replace the sample values with provider data. Omit the line if unavailable. Daybreak does not estimate tokens from reply length. The ledger tracks reported usage rather than remaining plan capacity. Claude cache writes and reads are counted with its ordinary input. Codex cached tokens are already included in input. The demo, imports, failed calls and external activity are excluded.
 
 A folder app that can read its own plan usage may add it to the same line, with or without token counts. Use the real values from the account page and never an estimate.
 

@@ -31,7 +31,7 @@ import {
   unpackReply,
 } from "../ui/activity.js";
 import { trip, step } from "../ui/walks.js";
-import { agenda, seatsFor } from "../ui/conversation.js";
+import { agenda, privateAgenda, seatsFor } from "../ui/conversation.js";
 import {
   startRound,
   startable,
@@ -303,6 +303,16 @@ test("meeting seats are distinct and every visitor can return home", () => {
 });
 
 import { recipients } from "../ui/conversation.js";
+test("every chat reply is asked for as short phrases", () => {
+  const m = startRound({ target: "team", topic: "Launch?", seats: [0, 1, 2, 3, 0] });
+  for (const work of ["", "Shop"]) {
+    for (const t of m.turns.slice(0, 4))
+      assert.match(agenda(null, [], m, t, work), /tiny phrases.*at most 3 lines/);
+    assert.match(agenda(null, [], m, m.turns[4], work), /decision card of up to four lines, each a phrase/);
+    for (const seat of [0, 1, 2, 3])
+      assert.match(privateAgenda(null, [], [], seat, work), /tiny phrases.*at most 3 lines/);
+  }
+});
 test("only founder prefixes choose who speaks in the shared room", () => {
   assert.equal(recipients("@All team", "0"), "team");
   assert.equal(recipients("@Muse, @Claude @muse hi", "team"), "2,0");

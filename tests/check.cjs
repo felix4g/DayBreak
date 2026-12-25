@@ -264,22 +264,33 @@ const wake = async () => {
   click("assign");
   click("confirmRun");
   await wake();
-  assert.deepEqual(orders, [0]);
-  for (let stage of [1, 2]) {
-    const tab = qs('[data-action="task"][data-v="' + stage + '"]');
-    assert(tab, "Manual handoff missing");
-    tab.click();
-    assert(qs("#response"));
-    qs("#response").value = "Example reply " + stage;
-    click("accept");
-    await wake();
-  }
-  assert.deepEqual(orders, [0, 3, 0]);
+  await wake();
+  await wake();
+  // Nobody is asked to copy and paste. Connected desks cover for the others.
+  assert.deepEqual(orders, [0, 3, 0, 3, 0]);
+  assert.deepEqual(cache.projects[0].tasks.map((t) => t.by ?? t.seat), [0, 3, 0, 3, 0]);
   assert(cache.projects[0].tasks.every((t) => t.answer));
   assert.equal(cache.projects[0].approved, false);
   console.log(
-    "PASS: two signed-in CLI stand-ins + Grok Bot and Muse manual replies through final review",
+    "PASS: two signed-in CLI stand-ins cover for Grok Bot and Muse through final review",
   );
+  app.window.close();
+  // With one desk, its own build cannot be reviewed. The step says what to do.
+  orders = [];
+  modesNow = ["cli", "manual", "manual", "manual"];
+  app = run();
+  await wake();
+  app.window.daybreakMenu("new");
+  qs("#brief").value = "One desk only";
+  click("assign");
+  click("confirmRun");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual(orders, [0, 0, 0, 0]);
+  assert(cache.projects[0].tasks[4].error.includes("Connect another desk"));
+  qs('[data-action="task"][data-v="4"]').click();
+  assert(qs('#modal [data-action="connect"]'));
+  assert(!qs("#modal textarea"));
+  modesNow = null;
   app.window.close();
   orders = [];
   testReply = true;
@@ -906,9 +917,29 @@ const wake = async () => {
   await type("Draw a sun");
   assert.deepEqual(orders, []);
   assert(qs("#modal").textContent.includes("Muse isn’t connected"));
-  click("byHand");
-  await wake();
-  assert(cache.threads["dm-2"].meeting);
+  assert.equal(qs("#say").value, "Draw a sun");
+  assert(!cache.threads["dm-2"]?.meeting);
+  assert(!qs("#modal").textContent.includes("paste"));
+  click("close");
+  // Phrases show whole. A long reply folds, but a question for you does not.
+  qs('#chatPeople [data-v="1"]').click();
+  const bubble = () => [...doc().querySelectorAll("#messages .bubble")].at(-1);
+  say4 = { 1: "- Ship today\n- Muse checks colors" };
+  await type("Short?");
+  assert.equal(bubble().textContent, "• Ship today\n• Muse checks colors");
+  assert(!bubble().classList.contains("folded"));
+  say4 = { 1: "Long answer. ".repeat(60).trim() };
+  await type("Long?");
+  assert(bubble().classList.contains("folded"));
+  click("unfold");
+  assert(!bubble().classList.contains("folded"));
+  click("unfold");
+  assert(bubble().classList.contains("folded"));
+  assert.equal(cache.threads["dm-1"].feed.at(-1).text, say4[1]);
+  say4 = { 1: "Long answer. ".repeat(60) + "\nBLOCKED: Which one?" };
+  await type("Stuck?");
+  assert(!bubble().classList.contains("folded"));
+  assert(!qs('[data-action="manualChat"], [data-action="byHand"]'));
   app.window.close();
   console.log("PASS: messages reach connected desks and never go nowhere");
   // Grok Bot starts at once. A slow app never holds the group back.

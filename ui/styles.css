@@ -1215,6 +1215,12 @@ body:has(dialog[open]) {
   -webkit-user-select: text;
   margin: 4px 0;
 }
+.bubble.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
 .bulletin {
   border-radius: 9px;
   padding: 9px 12px;
