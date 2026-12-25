@@ -19,11 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run mac
       - run: bash scripts/native-test.sh
-      - name: Open the built app
+      - name: Open the page in WebKit
         run: |
-          mkdir shots
-          open build/Daybreak.app
-          for i in 1 2 3; do sleep 9; osascript -e 'tell application "Daybreak" to activate' -e 'tell application "System Events" to key code 53' || true; sleep 3; screencapture -x shots/$i.png || true; done
-          pgrep -lx Daybreak
-      - name: Look for the office in the picture
-        run: for i in 1 2 3; do python3 scripts/look.py shots/$i.png; done
+          mkdir -p ../wk && cd ../wk && npm init -y >/dev/null && npm i playwright --silent && npx playwright install webkit >/dev/null
+          cp "$GITHUB_WORKSPACE/scripts/wk.cjs" . && node wk.cjs "$GITHUB_WORKSPACE/build/Daybreak.app/Contents/Resources/Office.html"
