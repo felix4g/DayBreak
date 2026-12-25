@@ -2,7 +2,7 @@
 
 A clean, reusable infrastructure baseline for a company run by a team of AI agents, directed by a human founder.
 
-This template is direction-agnostic. Point it at anything a company could do — animations, a game, a website, an app, research, content, a product — by writing one direction brief. The team, workflow, and quality bar stay the same; only the project changes.
+This template is direction-agnostic. It also runs live as the DayBreak app in this repository (one-window groupchat, seat status/usage, routing/failover, approvals) — this folder is the exportable starter; the app is the same baseline with the team connected. Point it at anything a company could do — animations, a game, a website, an app, research, content, a product — by writing one direction brief. The team, workflow, and quality bar stay the same; only the project changes.
 
 ## The team
 | Agent | Seat | Strengths |

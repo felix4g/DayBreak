@@ -15,3 +15,7 @@ Every task ends with a handoff note (see `templates/handoff.md`): done, next, bl
 
 ## Quality bar
 Check work against `templates/review-checklist.md` before calling it done. Verify, don't assume.
+
+7. **Approve each other's work.** The reviewer is never the builder; peer PASS/REVISE comes before founder approval.
+8. **Usage-out means hand off, loudly.** Report it immediately, never invent a reset time, and let a free seat take over inside founder-approved work. Heavy tasks go to the capable seat with the most headroom; remaining quota is unknown unless a provider reports it.
+9. **Use sub-agent teams.** Delegate parallelizable work to your platform's sub-agents where supported and report what each did.

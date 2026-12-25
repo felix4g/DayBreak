@@ -1394,3 +1394,16 @@ body:has(dialog[open]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* One-window groupchat: seat status, usage, sub-agent teams, approvals */
+#chatPeople .seatCard { align-content: start; }
+#chatPeople .seatCard small { font-size: 10px; color: var(--muted); line-height: 1.35; }
+#chatPeople .seatCard .seatStatus { font-weight: 600; }
+#chatPeople .seatCard .seatStatus.ok { color: #1c8a64; }
+#chatPeople .seatCard .seatStatus.busy { color: var(--accent); }
+#chatPeople .seatCard .seatStatus.warn { color: #b3541e; }
+#chatPeople .seatCard.out { opacity: .62; }
+#approvalBar { padding: 12px 19px; border-bottom: 1px solid var(--line); background: #f8f8ff; display: grid; gap: 6px; }
+#approvalBar[hidden] { display: none; }
+#approvalBar small { color: var(--muted); }
+.wideChat #chatPeople .seatCard { flex-direction: column; }

@@ -214,3 +214,61 @@ test("restoring an old workspace cannot replay jobs, roll back usage or resume a
   assert.equal(old.projects[0].tasks[0].ticket, "old");
   assert.throws(() => prepareRestore({ projects: [{ id: "bad" }] }, now));
 });
+
+import {
+  detectExhaustion,
+  chooseSeat,
+  reviewerFor,
+  subTeams,
+} from "../ui/routing.js";
+import { packet } from "../ui/team.js";
+test("usage-out detection and token-aware routing route around a dead seat", () => {
+  assert(detectExhaustion("DAYBREAK_USAGE_OUT"));
+  assert(detectExhaustion("Error 429: rate limit reached"));
+  assert(detectExhaustion("You have hit your usage limit"));
+  assert(!detectExhaustion("Here is the finished build."));
+  // Codex (3) out of usage: build pool [3,0,2,1] must pick a free seat.
+  const rows = [
+    { total: 900 },
+    { total: 100 },
+    { total: null },
+    { total: 5000 },
+  ];
+  const pick = chooseSeat([3, 0, 2, 1], rows, { out: { 3: { at: 1 } } });
+  assert.equal(pick.seat, 1); // least measured usage among free seats
+  assert.match(pick.reason, /remaining quota unknown/);
+  // Unmeasured seats never outrank measured ones (no assumed capacity).
+  assert.equal(chooseSeat([2, 0], rows, {}).seat, 0);
+  // Busy/manual seats are skipped; nobody free means null, not a guess.
+  assert.equal(
+    chooseSeat([0, 1], rows, { busy: new Set([0]), manual: new Set([1]) }),
+    null,
+  );
+});
+test("reviewer is never the builder, even after failover", () => {
+  const rows = [{ total: 1 }, { total: 2 }, { total: 3 }, { total: 4 }];
+  assert.equal(reviewerFor(3, rows, {}).seat, 0); // Claude reviews Codex
+  assert.notEqual(reviewerFor(0, rows, {}).seat, 0); // Claude built it
+  assert.notEqual(
+    reviewerFor(0, rows, { out: { 3: { at: 1 } } }).seat,
+    0,
+  );
+});
+test("sub-agent teams exist under every seat and packets follow reassignment", () => {
+  assert.equal(subTeams.length, 4);
+  assert(subTeams.every((t) => t.length >= 2));
+  const p = {
+    brief: "Make a game",
+    notes: "",
+    history: [],
+    tasks: outline.map(([seat], i) => ({
+      seat: i === 3 ? 0 : seat, // build reassigned Codex -> Claude
+      name: outline[i][1],
+      answer: i < 3 ? "done " + i : "",
+    })),
+  };
+  const text = packet(p, 3);
+  assert.match(text, /Daybreak Studio · Claude · Build/);
+  assert.match(text, /DAYBREAK_USAGE_OUT/);
+  assert.match(text, /never review your own work/);
+});

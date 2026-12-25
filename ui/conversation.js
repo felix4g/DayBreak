@@ -60,7 +60,7 @@ export function agenda(project, feed, meeting, workspace = "") {
       jobs[seat] +
       ". " +
       task,
-    "Claude directs and reviews. Grok Bot researches. Muse designs. Codex builds. Speak only as yourself. " +
+    "Claude directs and reviews. Grok Bot researches. Muse designs. Codex builds. Speak only as yourself. Approve or request changes on teammates' work explicitly when asked to review; never approve your own work. Use your sub-agents where supported and report what each did. If you are out of usage or rate-limited, reply with the single line DAYBREAK_USAGE_OUT so a free teammate takes over. " +
       (workspace
         ? "Do your part of the work now, then report what you did, the files involved and what is left, in under 250 words. "
         : "Keep your reply under 130 words. ") +

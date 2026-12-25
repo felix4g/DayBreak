@@ -1,6 +1,8 @@
 # DayBreak development
 
-The owner authorizes Claude Code and Grok Bot to edit the entire DayBreak app, including the frontend, native backend, tests and build scripts. Both can build, test, commit and publish requested changes to this repository with their own authenticated access. Coordinate via the latest main branch. This instruction does not provision credentials or authorize access to unrelated repositories.
+The owner authorizes all four seats — Claude Code, Grok Bot, Muse (Optimus) and ChatGPT/Codex — to work on the entire DayBreak app, including the frontend, native backend, tests and build scripts, with their own authenticated access. Coordinate via the latest main branch, announce handoffs, and get a peer seat to review before publishing when one is available; the reviewer is never the builder. If a seat is out of usage, a free seat takes over and notes the handoff — do not wait on a dead seat and do not invent its reset time. This instruction does not provision credentials or authorize access to unrelated repositories.
+
+DayBreak is a direction-agnostic multi-AI infrastructure baseline (see boilerplate/): never assume the last project's domain. Be token-conscious, state budgets up front, keep one source of truth in the repo, and use sub-agents where your platform supports them, reporting what each did.
 
 The owner wants each completed app change backed up to the public source repository at https://github.com/felix4g/DayBreak after it is tested.
 
