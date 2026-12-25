@@ -57,8 +57,8 @@ int main(void){
         [files() createFileAtPath:join(home,@"codex.broken") contents:bytes(@"") attributes:nil];
         err=nil;callCLI(3,NO,@"x",@"",&err);
         check(err.length&&![err hasPrefix:@"Limit reached"],"other failures are not reported as limits");
-        NSDictionary *read=threadPosts(bytes(@"[{\"body\":\"**Muse: PASS**\",\"created_at\":\"2026-01-01T00:00:00Z\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":\"ALERT\",\"created_at\":\"2026-01-01T00:00:01Z\",\"user\":{\"login\":\"stranger\"}},{\"body\":null,\"user\":null}]"),200);
-        check([read[@"items"] count]==1&&[read[@"items"][0][@"body"] isEqual:@"**Muse: PASS**"],"the GitHub thread keeps the owner's posts only");
+        NSDictionary *read=threadPosts(bytes(@"[{\"body\":\"**Muse: PASS**\",\"created_at\":\"2026-01-01T00:00:00Z\",\"issue_url\":\"https://api.github.com/repos/x/y/issues/1\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":\"ALERT\",\"created_at\":\"2026-01-01T00:00:01Z\",\"user\":{\"login\":\"stranger\"}},{\"body\":\"**Codex: other issue**\",\"created_at\":\"2026-01-01T00:00:02Z\",\"issue_url\":\"https://api.github.com/repos/x/y/issues/11\",\"user\":{\"login\":\"" THREAD_OWNER @"\"}},{\"body\":null,\"user\":null}]"),200);
+        check([read[@"items"] count]==1&&[read[@"items"][0][@"body"] isEqual:@"**Muse: PASS**"],"the GitHub thread keeps the owner's posts on one issue only");
         check(!threadPosts(bytes(@"{\"message\":\"limit\"}"),403)&&!threadPosts(bytes(@"{}"),200),"a refused thread request is an error");
         // Grok Build and Muse Code answer from their own formats.
         [prefs removeObjectForKey:key(@"folder",1)];
@@ -81,7 +81,7 @@ int main(void){
         check(!strstr(file(@"tools.env").UTF8String,"PAID"),"paid keys never reach the tools");
         // The Grok Bot routine address and key.
         store=join(home,@"Projects.json");
-        check(wakeAddress(@"https://api.grok.com/hook/1")&&!wakeAddress(@"http://api.grok.com/x")&&!wakeAddress(@"https://grok.com@evil.example/x")&&!wakeAddress(@"https://notgrok.com/x"),"only the provider's own address is accepted");
+        check(wakeAddress(@"https://api.grok.com/hook/1")&&!wakeAddress(@"http://api.grok.com/x")&&!wakeAddress(@"https://grok.com@evil.example/x")&&!wakeAddress(@"https://notgrok.com/x")&&!wakeAddress(@"https://me:pw@grok.com/x")&&!wakeAddress(@"https://grok.com:8443/x")&&!wakeAddress(@"https://grok.com/x?to=1")&&!wakeAddress(@"https://grok.com/x#a")&&!wakeAddress(@"https://grok.com/"),"only the provider's own address is accepted");
         check(!wakeSettings()&&writePrivate(encode(@{@"url":@"https://api.grok.com/hook/1",@"key":@"k"}),wakeFile())&&wakeSettings(),"the routine is stored in a private file");
         struct stat wm;check(!lstat(wakeFile().fileSystemRepresentation,&wm)&&(wm.st_mode&0777)==0600,"only the owner can read the routine key");
         NSTask *stuck=[NSTask new];stuck.executableURL=[NSURL fileURLWithPath:@"/bin/bash"];

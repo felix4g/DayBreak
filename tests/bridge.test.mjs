@@ -440,7 +440,7 @@ test("the GitHub thread shows who wrote to whom and who was asked", () => {
       at: at(4),
       body: "**Claude Code: split.**\n\n**Grok:** review this.\n**Next, so nobody waits:** I build.",
     },
-    { at: at(5), body: "**ALERT: Claude**" },
+    { at: at(5), body: "Nobody signed this ALERT" },
     { at: at(6), body: "**Codex: ALERT**\nNEXT: all" },
   ]);
   assert.deepEqual(
@@ -456,6 +456,18 @@ test("the GitHub thread shows who wrote to whom and who was asked", () => {
   assert.deepEqual(Object.keys(asks(posts.slice(0, 3))), ["1"]);
   assert.deepEqual(Object.keys(asks(posts)), ["0", "1", "2"]);
   assert.equal(asks(posts)[0].by, 3);
+});
+test("alerts are never dropped and their writer is never guessed", () => {
+  const read = (body) => {
+    const [p] = readThread([{ at: "2026-01-01T00:00:00Z", body }]);
+    return p && [p.seat, p.to, p.asks];
+  };
+  assert.deepEqual(read("**Codex: ALERT — tests fail on main**\n\nNEXT: all"), [3, "team", true]);
+  assert.deepEqual(read("**Muse: ALERT — sign-in changed**"), [2, "team", true]);
+  assert.deepEqual(read("ALERT: **Grok Bot:** main does not build"), [1, "team", true]);
+  assert.deepEqual(read("ALERT: Codex token count may have leaked\nNEXT: all"), [null, "team", true]);
+  assert.deepEqual(read("**Claude Code: ALERT — look**\nNEXT: Codex"), [0, [3], true]);
+  assert.equal(read("please read this alert"), undefined);
 });
 
 test("an app that takes long holds the round only briefly", () => {

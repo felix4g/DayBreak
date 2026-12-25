@@ -18,3 +18,4 @@ Recovery/
 *.private.*
 .claude/settings.local.json
 *.blend1
+art/preview.png

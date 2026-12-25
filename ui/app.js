@@ -219,7 +219,7 @@ function deskNow(i) {
     return [
       "Waiting",
       "now",
-      turn.woke ? "Its app is working on it" : "Until its app checks the folder",
+      turn.woke ? "Its app was started" : "Until its app checks the folder",
       turn.sentAt,
     ];
   if (job) return ["Waiting", "now", job.name + " sent to its app", job.sentAt];
@@ -232,6 +232,8 @@ function deskNow(i) {
       "warn",
       resetText(limits[i].resetsAt).replace(" · r", "R") || "Reset unknown",
     ];
+  if (route(i) !== "manual" && currentCheck(i)?.state === "failed")
+    return ["Problem", "warn", currentCheck(i).note];
   const next = openRooms().find((r) =>
     queued(r.meeting).some((t) => t.seat === i),
   );
@@ -252,8 +254,6 @@ function deskNow(i) {
   if (ask) return ["Asked", "now", who(ask.by) + " asked on GitHub", ask.at];
   if (route(i) === "manual")
     return ["Not connected", "warn", "Cannot reply yet"];
-  if (currentCheck(i)?.state === "failed")
-    return ["Problem", "warn", currentCheck(i).note];
   return ["Idle", "ok", leftText(i) || "Free for work"];
 }
 // The team's public GitHub thread. Reading it needs no sign-in and no AI.
@@ -292,9 +292,13 @@ function threadView() {
         .map(
           (m) =>
             '<article class="message">' +
-            (m.seat === -1 ? '<b class="founder">Y</b>' : portrait(m.seat)) +
+            (m.seat === -1
+              ? '<b class="founder">Y</b>'
+              : m.seat === null
+                ? '<b class="founder">?</b>'
+                : portrait(m.seat)) +
             '<div class="grow"><div class="between"><strong>' +
-            (m.seat === -1 ? "You" : roles[m.seat]) +
+            (m.seat === -1 ? "You" : (roles[m.seat] ?? "No name given")) +
             '<span class="to"> → ' +
             esc(addressees(m)) +
             "</span></strong><time>" +
@@ -313,7 +317,8 @@ function threadView() {
       '<p class="detail">Every post uses the owner\'s GitHub account. Names come from the posts and are not verified.</p></div>',
   );
 }
-const who = (seat) => (seat === -1 ? "you" : roles[seat]);
+const who = (seat) =>
+  seat === -1 ? "you" : (roles[seat] ?? "a desk that gave no name");
 // When each desk entered its current state in this session.
 const entered = [];
 function since(i, [state, , text, sentAt]) {
@@ -396,7 +401,7 @@ function renderLive() {
               '<button data-action="openThread" data-v="' +
               esc(m.key) +
               '"><span>' +
-              (m.seat === -1 ? "You" : roles[m.seat]) +
+              (m.seat === -1 ? "You" : (roles[m.seat] ?? "No name given")) +
               " → " +
               esc(addressees(m)) +
               (m.key.startsWith("dm-")
@@ -1658,7 +1663,7 @@ function wakeSetup() {
       '<ol start="2"><li>Save the routine. Copy its <strong>POST to</strong> address and <strong>key</strong> here.</li></ol>' +
       '<label>POST to<input id="wakeUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…"></label>' +
       '<label>Key<input id="wakeKey" type="password" autocomplete="off"></label>' +
-      '<p class="detail">Both stay in a private file on this Mac. They are never added to a prompt, an export or the project.</p><div class="actions">' +
+      '<div class="note">Daybreak sends the full text of each Grok Bot request to this address, including your private chat with Grok Bot and recent team messages. Paste only the address of a routine you made.</div><p class="detail">Both stay in a private file on this Mac. They are never added to a prompt, an export or the project.</p><div class="actions">' +
       btn("saveWake", "Save and turn on", "primary") +
       (on ? btn("clearWake", "Turn off", "flat") : "") +
       btn("connect", "Back", "flat") +
@@ -2780,38 +2785,65 @@ function needsSetup(seats, byHand = false) {
   );
 }
 // During a round or a project run, a message goes straight to the thread.
-function speakNow() {
+// Who answers a message sent during a round. Null leaves it to the desks that
+// still have a turn. An empty list means nobody can.
+function answering(m, topic, target) {
+  if (target !== "team") return present(target);
+  const everyone = /^@(all|team)\b/i.test(topic),
+    desks = [0, 1, 2, 3].filter(connected);
+  if (everyone) return desks;
+  if (m.asks !== undefined) return [m.asks].filter(connected);
+  // If the round is only waiting for an app, everyone free answers now. A desk
+  // you never agreed to is not added unless you name it.
+  const waiting = live(m).map((t) => t.seat);
+  if (!approved.has(chatRoom()) || live(m).every((t) => t.ticket)) {
+    const free = desks.filter((i) => !waiting.includes(i)),
+      known = free.filter((i) => !needsReview([i], m.work, m));
+    return known.length ? known : free.length ? free : desks;
+  }
+  if (queued(m).some((t) => connected(t.seat))) return null;
+  const known = desks.filter((i) => !needsReview([i], m.work, m));
+  return (known.length ? known : desks).slice(0, 1);
+}
+// You review who gets your messages once. A paid API desk needs it for every
+// round it was not already part of.
+const needsReview = (seats, work, round) =>
+  seats.some(
+    (i) => route(i) === "api" && !round?.turns.some((t) => t.seat === i),
+  ) || consent(seats, work).some((t) => !agreed.has(t));
+function speakNow(reviewed) {
   const room = chatRoom(),
     m = room.meeting,
     topic = $("#say").value.trim(),
     target = chatTarget();
   if (!topic || !target) return $("#say").focus();
   const named = target !== "team";
-  if (m && !present(target).length)
-    return needsSetup(Array.from(new Set(seatsFor(target))));
+  // Decide who answers first. Without anyone, your draft stays in the box.
+  const wanted = m ? answering(m, topic, target) : present(target);
+  if (wanted && !wanted.length)
+    return needsSetup(
+      m?.asks !== undefined && !named
+        ? [m.asks]
+        : Array.from(new Set(seatsFor(target))),
+    );
+  if (m && wanted) {
+    const terms = consent(wanted, m.work);
+    if (needsReview(wanted, m.work, m) && !terms.every((t) => reviewed?.includes(t)))
+      return shareSheet(wanted, topic, m.work, "Send now", "now");
+    for (const t of terms) agreed.add(t);
+  }
+  if (modal.open) close();
   append(room, -1, topic, "", named ? seatsFor(target) : "team");
   $("#say").value = "";
   draftChat.delete(viewKey());
   $("#audience").value = "team";
+  if (named) noteAbsent(room, target);
   if (!m) {
     chatChanged();
     return tell("Shared. Each desk reads it at its next step.");
   }
   // Answering a blocked desk also restarts the round.
   const asked = m.asks !== undefined;
-  const everyone = /^@(all|team)\b/i.test(topic);
-  // If the round is only waiting for an app, everyone free answers now.
-  const waiting = live(m).map((t) => t.seat),
-    stalled =
-      !asked && (!approved.has(room) || live(m).every((t) => t.ticket));
-  const wanted = named
-    ? present(target)
-    : everyone || stalled
-      ? [0, 1, 2, 3].filter(
-          (i) => connected(i) && (everyone || !waiting.includes(i)),
-        )
-      : null;
-  if (named) noteAbsent(room, target);
   interrupt(m, wanted);
   if ((asked || live(m).length === 0) && !approved.has(room)) approve(room);
   chatChanged();
@@ -2848,18 +2880,24 @@ function reviewChat(resume = false) {
     : present(target);
   if (!seats.length)
     return needsSetup(Array.from(new Set(seatsFor(target))));
-  // You review who gets your messages once. After that they just send.
-  const terms = consent(seats, resume ? m.work : $("#workMode").checked);
-  // Paid API requests are always reviewed.
-  if (
-    seats.every((i) => route(i) !== "api") &&
-    terms.every((t) => agreed.has(t))
-  )
-    return beginChat(resume);
+  const work = resume ? m.work : $("#workMode").checked;
+  if (!needsReview(seats, work)) return beginChat(resume);
+  shareSheet(
+    seats,
+    resume ? m.topic : $("#say").value.trim(),
+    work,
+    resume ? "Resume discussion" : "Send to " + addressed(target),
+    resume ? "resume" : "new",
+  );
+}
+// Shown before a desk gets its first message.
+let sheetTerms = [];
+function shareSheet(seats, topic, work, action, kind) {
+  sheetTerms = consent(seats, work);
   show(
     "Share with the team",
     '<div class="chatPreview">' +
-      esc(resume ? m.topic : $("#say").value.trim()) +
+      esc(topic) +
       "</div>" +
       Array.from(new Set(seats))
         .map(
@@ -2882,15 +2920,15 @@ function reviewChat(resume = false) {
       ", plus up to " +
       INVITES +
       " if desks ask each other to join, may use plan limits or paid API credits. Folder messages are saved as plain text.</div>" +
-      (sharedFolder() && (resume ? m.work : $("#workMode").checked)
+      (sharedFolder() && work
         ? '<div class="note">' + workspaceNote() + "</div>"
         : "") +
       '<p class="detail">You see this once. Later messages to the same desks send right away.</p>' +
       btn(
         "confirmChat",
-        resume ? "Resume discussion" : "Send to " + addressed(target),
+        action,
         "primary",
-        resume ? "resume" : "new",
+        kind,
         "send",
       ),
   );
@@ -3374,7 +3412,8 @@ document.addEventListener("click", async (e) => {
         reviewChat();
         break;
       case "confirmChat":
-        beginChat(v === "resume");
+        if (v === "now") speakNow(sheetTerms);
+        else beginChat(v === "resume");
         break;
       case "copyMsg":
         await copy(chatRoom().feed[i].text);

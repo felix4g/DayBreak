@@ -900,6 +900,58 @@ const wake = async () => {
   assert(!JSON.stringify(cache).includes("k-secret"));
   app.window.close();
   console.log("PASS: Grok Bot wakes at once and slow apps hold nobody back");
+  // A message during a round always reaches a connected desk, and a desk you
+  // never agreed to gets nothing before you review it.
+  collected = null;
+  modesNow = ["manual", "cli", "manual", "cli"];
+  let unblock;
+  hold = { 3: new Promise((r) => (unblock = r)) };
+  await fresh();
+  await say("@Codex fix the header");
+  assert.deepEqual(orders, [3]);
+  await say("Use blue");
+  const turns = () =>
+    cache.threads.general.meeting.turns
+      .filter((t) => t.state === "queued")
+      .map((t) => t.seat);
+  assert.deepEqual(turns(), [3], "an offline Claude is never the default");
+  qs("#say").value = "@Grok check the colors";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("sendChat");
+  assert(qs("#modal").open);
+  assert(qs("#modal").textContent.includes("Grok Bot"));
+  assert.equal(qs("#say").value, "@Grok check the colors");
+  assert.deepEqual(turns(), [3]);
+  assert(!cache.threads.general.feed.some((m) => m.text.includes("colors")));
+  click("confirmChat");
+  assert.deepEqual(turns(), [3, 1]);
+  assert(!qs("#modal").open);
+  hold = null;
+  unblock();
+  for (let n = 0; n < 6; n++) await wake();
+  assert.deepEqual(orders, [3, 3, 1]);
+  app.window.close();
+  // Only the desk everyone waits for is connected, so it answers next.
+  modesNow = ["manual", "folder", "manual", "manual"];
+  await fresh();
+  await say("@Grok find a font");
+  await say("Prefer a free one");
+  assert.deepEqual(turns(), [1]);
+  app.window.close();
+  // A project run checks the connection too, and keeps your draft.
+  modesNow = ["cli", "manual", "manual", "cli"];
+  hold = { 0: new Promise(() => {}) };
+  await fresh();
+  await project();
+  if (qs("#modal").open) click("close");
+  qs("#say").value = "@Muse pick a color";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("sendChat");
+  assert(qs("#modal").textContent.includes("Muse isn’t connected"));
+  assert.equal(qs("#say").value, "@Muse pick a color");
+  hold = null;
+  app.window.close();
+  console.log("PASS: a message during a round is reviewed and always has a reader");
 })().catch((e) => {
   console.error(e);
   if (app) console.error(qs("body").textContent.trim().slice(0, 850));

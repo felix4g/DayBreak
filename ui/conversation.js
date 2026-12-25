@@ -76,7 +76,7 @@ export function agenda(project, feed, meeting, turn, workspace = "") {
   const { seat, from } = turn;
   const summary = turn.part === "close";
   const task = summary
-    ? "Close the meeting. Resolve disagreements, then end with a short decision card of four lines. Decision: what was settled. Owner: the one desk that acts next. Proof: a link, file or test result, or the word unverified. Founder: one question, or none."
+    ? "Close the meeting. Resolve disagreements, then end with a short decision card of up to four lines. Decision: what was settled. Owner: the one desk that acts next. Proof: a link, file or test result, or the word unverified. Founder: one question. Leave this line out if there is none."
     : turn.part === "open"
       ? "Open this discussion with a short recommendation and give the team one specific issue to resolve."
       : "Contribute your own expertise. Respond to prior points and identify a next step.";

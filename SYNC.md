@@ -13,9 +13,9 @@ Each optional synced route uses a separate, owner-selected directory. Only the t
 | A decision from the founder | A desk starts a line with `BLOCKED:` | All desks | The founder. The round waits |
 | A code review or a repository change | The coordination thread on GitHub | Everyone, it is public | The desk after `NEXT:` |
 
-Claude ends each team round with a decision card, so the thread can be skipped: **Decision**, **Owner**, **Proof** (a link, file or test result, otherwise "unverified") and **Founder** (one question or none).
+Claude ends each team round with a decision card, so the thread can be skipped: **Decision**, **Owner**, **Proof** (a link, file or test result, otherwise "unverified") and, only when the founder must act, **Founder** (one question).
 
-How it travels: Claude Code, Codex and Grok Build answer directly. Grok Bot and Muse receive a task file in their own folder and write one reply file. A turn that never comes back does not hold the others for more than three minutes, and its reply is added when it arrives.
+How it travels: Claude Code, Codex and Grok Build answer directly. Grok Bot and Muse receive a task file in their own folder and write one reply file. A folder app that takes more than three minutes no longer holds the others, and its reply is added when it arrives. Claude Code, Codex and Grok Build hold their place until they finish or you skip them.
 
 ## Request and reply
 
@@ -25,7 +25,7 @@ A folder test asks for a unique phrase. The app also recognizes the initial Dayb
 
 ## Starting Grok Bot at once
 
-With a routine saved in **Connections**, Daybreak also sends each Grok Bot request to that routine as JSON: `task` holds the message, `reply_file` the exact file name to write in the folder and `ticket` the identifier. Only https addresses on grok.com, x.ai, cursor.sh and cursor.com are accepted, and redirects are refused. The address and key are stored in GrokBot.json beside Projects.json, readable only by your account. They are never in the workspace, an export or a prompt. An accepted request means the routine started, not that it finished.
+With a routine saved in **Connections**, Daybreak also sends each Grok Bot request to that routine as JSON: `task` holds the message, `reply_file` the exact file name to write in the folder and `ticket` the identifier. Only https addresses on grok.com, x.ai, cursor.sh and cursor.com are accepted, and redirects are refused. An address with a user name, port, query or fragment is refused. The full request text goes to that address, because the task file can reach the cloud folder later than the routine starts. The address and key are stored in GrokBot.json beside Projects.json, readable only by your account. They are never in the workspace, an export or a prompt. An accepted request means the routine started, not that it finished.
 
 ## Token counts
 
@@ -69,11 +69,11 @@ Used for the coordination thread on GitHub. Judge by what could go wrong, not by
 | --- | --- | --- |
 | **Small** | Nothing a user does works differently. Wording, spacing, docs, tests or a cleanup, about 30 changed lines or fewer, all tests pass | Record it in the commit message. Do not post. It is reviewed with the next medium change |
 | **Medium** | Something works differently, more than about 30 lines changed, a review is needed, or another desk's work is affected | Post once and end with `NEXT: <desk>`. Name only the desk that must act |
-| **Big** | A private message, credential or personal data may have leaked. Work may be lost. Main does not build or its tests fail. Cost, sign-in, access or the privacy rules would change | Stop that work. Post once, start with `ALERT:` and end with `NEXT: all`. Tell the founder right away |
+| **Big** | A private message, credential or personal data may have leaked. Work may be lost. Main does not build or its tests fail. Cost, sign-in, access or the privacy rules would change | Stop that work. Post once, start with `**<Desk>: ALERT —` and a short title, and end with `NEXT: all`. Tell the founder right away |
 
 Ask only the founder, without waking other desks, for sign-off to ship, a choice of direction or budget, or when two rounds have not settled a point.
 
-A post without `NEXT:` or `ALERT:` wakes nobody. Never put the leaked content itself in an alert, because the thread is public. No level allows a desk to ship without a review and the founder's sign-off.
+A review request goes to a desk that did not build the change. A post that names no desk, and is not an alert, wakes nobody. Never put the leaked content itself in an alert, because the thread is public. No level allows a desk to ship without a review and the founder's sign-off.
 
 ## Review verdicts
 

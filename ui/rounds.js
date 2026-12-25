@@ -89,11 +89,11 @@ export function invite(m, from, text, available) {
   }
   return added;
 }
-// The founder can speak during a round. Named desks get a turn. Otherwise the
-// desks still to speak will read it, or Claude answers if none are left.
+// The founder can speak during a round. These desks get a turn. Without any,
+// the desk that asked answers, or the desks still to speak will read it. The
+// caller makes sure someone does.
 export function interrupt(m, seats) {
-  const targets =
-    seats || (m.asks !== undefined ? [m.asks] : queued(m).length ? [] : [0]);
+  const targets = seats || (m.asks !== undefined ? [m.asks] : []);
   delete m.asks;
   m.error = "";
   return targets.filter((seat) => {
@@ -120,6 +120,7 @@ export function reopen(m) {
         state: "live",
         ticket: m.ticket,
         binding: m.binding,
+        sentAt: m.sentAt ?? 0,
       });
     m = round;
   }

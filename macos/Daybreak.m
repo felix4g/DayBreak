@@ -306,6 +306,8 @@ static NSString *wakeFile(void){return join(store.stringByDeletingLastPathCompon
 static BOOL wakeAddress(NSString *s){
     NSURL *url=[NSURL URLWithString:s];NSString *host=url.host.lowercaseString;
     if(s.length>600||![url.scheme isEqual:@"https"]||!host.length)return NO;
+    // A routine address is a plain path. The key goes in a header, never here.
+    if(url.user||url.password||url.port||url.query||url.fragment||url.path.length<2)return NO;
     NSArray *owners=@[@"grok.com",@"x.ai",@"cursor.sh",@"cursor.com"];
     for(NSUInteger i=0;i<owners.count;i++)
         if([host isEqual:owners[i]]||[host hasSuffix:[@"." stringByAppendingString:owners[i]]])return YES;
@@ -399,6 +401,9 @@ static BOOL allowedURL(NSString *s){
 #define THREAD_OWNER @"felix4g"
 #define THREAD_REPO @"felix4g/DayBreak"
 // Anyone can comment on a public repository, so keep the owner's posts only.
+#define THREAD_ISSUE @"1"
+#define THREAD_POSTS 30
+// The owner's posts on the coordination issue. Other issues are left out.
 static NSDictionary *threadPosts(NSData *data,NSInteger code){
     if(code!=200||!data||data.length>4000000)return nil;
     id all=decode(data);if(![all isKindOfClass:[NSArray class]])return nil;
@@ -406,10 +411,11 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
     for(NSUInteger i=0;i<[(NSArray *)all count];i++){
         NSDictionary *c=dictOf(((NSArray *)all)[i]);NSString *body=str(c[@"body"]),*at=str(c[@"created_at"]);
         if(!body.length||!at.length||![dictOf(c[@"user"])[@"login"] isEqual:THREAD_OWNER])continue;
+        if(![str(c[@"issue_url"]) hasSuffix:@"/issues/" THREAD_ISSUE])continue;
         if(body.length>6000)body=[body substringToIndex:6000];
         [items addObject:@{@"body":body,@"at":at}];
     }
-    return @{@"items":items};
+    return @{@"items":items,@"more":[NSNumber numberWithBool:[(NSArray *)all count]==100]};
 }
 @protocol WKScriptMessageHandlerWithReply <NSObject>
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(Reply)reply;
@@ -474,8 +480,10 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
     dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC));
     return started;
 }
-- (void)readThread:(Reply)reply{
-    NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://api.github.com/repos/" THREAD_REPO @"/issues/comments?sort=created&direction=desc&per_page=30"]];
+- (void)readThread:(Reply)reply{[self readThread:reply page:1 found:@[]];}
+// Reads back until it has enough posts, three pages at most.
+- (void)readThread:(Reply)reply page:(NSInteger)page found:(NSArray *)found{
+    NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://api.github.com/repos/" THREAD_REPO @"/issues/comments?sort=created&direction=desc&per_page=100&page=%ld",(long)page]]];
     req.timeoutInterval=20;
     [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
     NSURLSession *session=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
@@ -483,7 +491,14 @@ static NSDictionary *threadPosts(NSData *data,NSInteger code){
         @autoreleasepool {
             NSDictionary *posts=nil;
             @try {if(!err)posts=threadPosts(data,[(NSHTTPURLResponse *)response statusCode]);} @catch(id e){posts=nil;}
-            dispatch_async(dispatch_get_main_queue(),^{reply(posts,posts?nil:@"Could not read the GitHub thread. Daybreak tries again soon.");});
+            NSArray *all=posts?[found arrayByAddingObjectsFromArray:posts[@"items"]]:found;
+            BOOL more=[posts[@"more"] boolValue]&&all.count<THREAD_POSTS&&page<3;
+            if(all.count>THREAD_POSTS)all=[all subarrayWithRange:NSMakeRange(0,THREAD_POSTS)];
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(!posts&&page==1)reply(nil,@"Could not read the GitHub thread. Daybreak tries again soon.");
+                else if(more)[self readThread:reply page:page+1 found:all];
+                else reply(@{@"items":all},nil);
+            });
         }
     }] resume];
     [session finishTasksAndInvalidate];
