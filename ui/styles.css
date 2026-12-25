@@ -939,10 +939,322 @@ label select {
   }
 }
 
-body {-webkit-user-select:none}
-textarea,input,.pre,p,.detail,.note {-webkit-user-select:text}
-body:has(dialog[open]) {overflow:hidden}
-#stage {-webkit-user-select:none}
-#world canvas {display:block}
-#sidebar {overscroll-behavior:contain}
-.glass,.pin {-webkit-backdrop-filter:blur(12px)}
+body {
+  -webkit-user-select: none;
+}
+textarea,
+input,
+.pre,
+p,
+.detail,
+.note {
+  -webkit-user-select: text;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+#stage {
+  -webkit-user-select: none;
+}
+#world canvas {
+  display: block;
+}
+#sidebar {
+  overscroll-behavior: contain;
+}
+.glass,
+.pin {
+  -webkit-backdrop-filter: blur(12px);
+}
+
+#lighting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 41px;
+  padding: 0 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+#lighting span {
+  font-size: 12px;
+  color: #d8d9e4;
+  border-left: 1px solid #ffffff3d;
+  padding-left: 10px;
+  font-weight: 500;
+}
+#lighting svg {
+  color: #ffce7d;
+}
+.roomTools {
+  position: relative;
+  margin-left: auto;
+  margin-right: 10px;
+}
+.roomTools > button {
+  height: 41px;
+  font-size: 14px;
+  color: white;
+  padding: 0 13px;
+}
+.roomTools > button svg:last-child {
+  width: 13px;
+}
+#roomList {
+  position: absolute;
+  right: 0;
+  top: 48px;
+  padding: 6px;
+  width: 170px;
+}
+#roomList button {
+  font-size: 14px;
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 10px 12px;
+}
+#roomList button:hover {
+  color: #fff;
+}
+.meter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.meter {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  min-width: 0;
+}
+.meter small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.meter .row {
+  margin-bottom: 14px;
+}
+.meter b {
+  font-variant-numeric: tabular-nums;
+  font-size: 21px;
+}
+.track {
+  height: 6px;
+  background: #f0f0f6;
+  overflow: hidden;
+  border-radius: 5px;
+  margin: 8px 0;
+}
+.track > div {
+  height: 100%;
+  border-radius: 5px;
+}
+.usage-filters {
+  justify-content: flex-start;
+  gap: 6px;
+  margin-bottom: 13px;
+}
+.event {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  font-size: 14px;
+}
+@media (max-width: 1080px) {
+  nav button {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 760px) {
+  nav button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+  nav svg {
+    display: none;
+  }
+}
+@media (max-width: 530px) {
+  #lighting span {
+    display: none;
+  }
+  .meter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pin[data-away]:not(.busy) span::after {
+  content: attr(data-away);
+  font-size: 11px;
+  display: block;
+  color: #efeeff;
+  font-weight: 500;
+}
+.pin[data-away]:not(.busy) em {
+  display: none;
+}
+.pin[data-away]:not(.busy) i {
+  background: #ffd372;
+}
+#teamroom {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: white;
+}
+.chathead,
+#compose,
+#round {
+  padding: 17px 19px;
+}
+#topic {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.chathead {
+  border-bottom: 1px solid var(--line);
+}
+#messages {
+  flex: 1;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 16px 18px;
+  overscroll-behavior: contain;
+}
+#compose,
+#round {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+#compose select,
+#say {
+  font-size: 14px;
+  padding: 9px 11px;
+}
+#compose small {
+  font-size: 12px;
+}
+#say {
+  min-height: 64px;
+  max-height: 18vh;
+}
+.empty-chat {
+  margin: 12% auto;
+  text-align: center;
+  max-width: 270px;
+}
+.empty-chat .row {
+  justify-content: center;
+  gap: 0;
+}
+.empty-chat h3 {
+  margin: 20px 0 9px;
+}
+.message {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  line-height: 1.48;
+}
+.message .founder,
+.message > svg,
+.message > .portrait {
+  flex-shrink: 0;
+  height: 31px;
+  width: 31px;
+}
+.founder,
+#unread {
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+#unread {
+  background: var(--accent);
+  color: white;
+  font-size: 11px;
+  height: 18px;
+  min-width: 18px;
+}
+.message time,
+.bulletin time,
+.message small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.message .tiny {
+  font-size: 11px;
+  padding: 5px 0 5px 5px;
+}
+.bubble {
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  margin: 4px 0;
+}
+.bulletin {
+  border-radius: 9px;
+  padding: 9px 12px;
+  margin: 0 0 15px;
+  background: #f5f5fb;
+  color: #54516a;
+  font-size: 12px;
+  line-height: 1.55;
+}
+@media (max-width: 1130px) {
+  nav button {
+    padding-inline: 9px;
+    gap: 6px;
+  }
+  nav {
+    gap: 3px;
+  }
+}
+@media (max-width: 970px) {
+  nav svg {
+    display: none;
+  }
+  .user > span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  #teamroom {
+    height: 710px;
+  }
+}
+.driveSetup {
+  padding: 15px;
+  background: #f4f7fa;
+  display: grid;
+  gap: 9px;
+  border-radius: 14px;
+}
+.driveSetup button {
+  background: #fff;
+}
+
+.pin.near-seat:after {
+  top: -6px;
+  bottom: auto;
+  border-top: none;
+  border-bottom: 6px solid #191b29e8;
+}
+@media (max-height: 680px) {
+  #compose,
+  #round,
+  .chathead {
+    padding: 12px;
+  }
+  #compose {
+    gap: 5px;
+  }
+  #say {
+    max-height: 80px;
+  }
+}

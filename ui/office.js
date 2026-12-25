@@ -1,3 +1,4 @@
+import { trip, step, conferenceTrip } from "./walks.js";
 import * as T from "./three.module.min.js";
 import { RoundedBoxGeometry } from "./rounded.js";
 const PI = Math.PI,
@@ -179,8 +180,8 @@ export function studio(container, labels, choose) {
   }
   const room = group(scene),
     BG = group(room),
-    left = group(room, -7.63, 0, 0),
-    right = group(room, 7.63, 0, 0);
+    left = group(room, -10.55, 0, 0),
+    right = group(room, 10.55, 0, 0);
   const modes = {
     day: [
       "#6ebdfb",
@@ -285,9 +286,11 @@ export function studio(container, labels, choose) {
     box(BG, i * 2.61 + 0.07, 5.9, -6, 0.125, 11, 0.22, mDark);
   for (let y of [1, 4.78, 8.8]) box(BG, 0, y, -6, 33, 0.105, 0.23, mDark);
   for (let side of [left, right]) {
-    box(side, 0, 3, 0.5, 0.2, 6, 13.2, "#ecc7ac");
+    box(side, 0, 2.65, -3.83, 0.2, 5.3, 4.4, "#ecc7ac");
+    box(side, 0, 0.53, 2.78, 0.2, 1.06, 8.86, "#ecc7ac");
+    box(side, 0, 1.08, 2.78, 0.24, 0.1, 8.86, oak);
     box(side, 0, 0.18, 0.5, 0.29, 0.36, 13.2, timber);
-    box(side, 0, 5.75, 0.5, 0.36, 0.32, 13.2, oak);
+    box(side, 0, 5.32, -3.83, 0.36, 0.16, 4.41, oak);
   }
   let wood = texture(1536, 1536, (g, w, h) => {
     g.fillStyle = "#ad6e4a";
@@ -305,8 +308,8 @@ export function studio(container, labels, choose) {
       }
     }
   });
-  flat(room, 0, 0, 3, 27, 18, new T.MeshStandardMaterial({ map: wood }));
-  box(room, 0, 0.03, 0.2, 10.6, 0.058, 8.34, "#283d63", 0.026);
+  flat(room, 0, 0, 5, 37, 22, new T.MeshStandardMaterial({ map: wood }));
+  box(room, 0, 0.03, 0.2, 9.21, 0.058, 9.08, "#283d63", 0.026);
   let rug = texture(1024, 800, (g, w, h) => {
     g.fillStyle = "#385b7c";
     g.fillRect(0, 0, w, h);
@@ -338,8 +341,8 @@ export function studio(container, labels, choose) {
     0,
     0.061,
     0.2,
-    10.56,
-    8.32,
+    9.17,
+    9.04,
     new T.MeshStandardMaterial({ map: rug }),
   );
   function plant(p, x, y, z, s = 1, bowl = ivory) {
@@ -399,9 +402,10 @@ export function studio(container, labels, choose) {
     plant(p, 0.35, 3.172, 0, 0.8, "#f09c65");
     books(p, -0.88, 3.172, 0.02, 4);
   }
-  shelf(-6.23, -5.22);
-  shelf(6.23, -5.22);
-  let couch = group(left, 1.02, 0, -0.86);
+  shelf(-9.08, -5.17);
+  shelf(-3.38, -5.1);
+  shelf(3.38, -5.1);
+  let couch = group(room, -9.53, 0.08, 4.03);
   couch.rotation.y = PI / 2;
   shade(couch, 0, 0.009, 0, 4.3, 2.2);
   box(couch, 0, 0.41, 0, 3, 0.47, 1.25, "#b95a3c", 0.135);
@@ -434,12 +438,7 @@ export function studio(container, labels, choose) {
     a.rotation.z = 0.19 * i;
     a.rotation.x = -0.24;
   }
-  plant(left, 1.15, 0, 1.95, 1.41);
-  plant(left, 1.1, 0, -3.4, 1.21, "#79a692");
-  plant(right, -1.18, 0, 2.15, 1.6);
-  plant(right, -1.37, 0, -3.62, 1.35, "#c76849");
-  let cred = group(right, -0.62, 0, -0.61);
-  cred.rotation.y = -PI / 2;
+  let cred = group(room, -7.78, 0.081, 1.08);
   box(cred, 0, 0.7, 0, 3.5, 1.25, 0.94, timber, 0.04);
   box(cred, 0, 1.36, 0, 3.61, 0.13, 1.01, maple, 0.035);
   for (let x of [-1.12, 0, 1.12]) {
@@ -458,7 +457,8 @@ export function studio(container, labels, choose) {
     rod(a, 0, -0.388, 0, 0.465, 0.043, glow("#ffdf92"));
     ball(a, 0, -0.41, 0, 0.17, 0.13, 0.17, glow("#fff5c2"));
   }
-  for (let x of [-4.47, 0, 4.47]) hanging(x, -4.5, x ? 4.96 : 5.49);
+  for (let x of [-6.6, -2.0, 2.0, 5.39])
+    hanging(x, -4.5, Math.abs(x) > 4 ? 5.22 : 5.99);
   let cabinet = group(room, 0, 0, -5.13);
   box(cabinet, 0, 0.435, 0, 4.2, 0.86, 0.65, timber, 0.05);
   box(cabinet, 0, 0.92, 0, 4.3, 0.13, 0.78, maple, 0.033);
@@ -468,13 +468,16 @@ export function studio(container, labels, choose) {
   }
   plant(cabinet, -1.56, 0.99, 0, 0.64);
   books(cabinet, 0.97, 0.99, 0, 6);
-  let clock = group(cabinet, -0.32, 1.39, 0);
+  let clock = group(cabinet, -0.995, 1.39, 0);
   rod(clock, 0, 0, 0, 0.409, 0.2, ink).rotation.x = PI / 2;
   rod(clock, 0, 0, 0.106, 0.345, 0.03, ivory).rotation.x = PI / 2;
-  line(clock, [0, 0, 0.14], [0.16, 0.12, 0.14], 0.022, ink);
-  line(clock, [0, 0, 0.14], [-0.16, 0.206, 0.14], 0.015, ink);
-  plant(room, -3.9, 0.812, -5.76, 0.74, "#8fb295");
-  plant(room, 3.87, 0.812, -5.79, 0.8, "#c28367");
+  clock.scale.setScalar(1.32);
+  clock.position.y = 1.61;
+  const hourHand = group(clock),
+    minuteHand = group(clock);
+  line(hourHand, [0, 0, 0.145], [0, 0.188, 0.145], 0.026, ink);
+  line(minuteHand, [0, 0, 0.155], [0, 0.291, 0.155], 0.017, ink);
+  ball(clock, 0, 0, 0.161, 0.037, 0.037, 0.037, "#c45a48");
   const chars = [],
     desks = [],
     tints = ["#ff914b", "#82afff", "#de98e8", "#4bdac1"];
@@ -485,11 +488,15 @@ export function studio(container, labels, choose) {
       hands = [],
       eyes = [];
     let coat = ["#29496e", "#2665ad", "#9458ba", "#168e89"][n];
-    box(rig, 0, 0.61, -0.06, 1.02, 0.22, 0.95, ink, 0.1);
-    box(rig, 0, 1.14, -0.5, 1.075, 1.11, 0.19, steel, 0.09);
-    rod(rig, 0, 0.36, -0.1, 0.103, 0.52, mDark);
+    const seat = group(parent, 0, 0, -0.63),
+      seated = group(rig),
+      feet = group(rig);
+    feet.visible = false;
+    box(seat, 0, 0.61, -0.06, 1.02, 0.22, 0.95, ink, 0.1);
+    box(seat, 0, 1.14, -0.5, 1.075, 1.11, 0.19, steel, 0.09);
+    rod(seat, 0, 0.36, -0.1, 0.103, 0.52, mDark);
     for (let j = 0; j < 5; j++) {
-      let s = group(rig, 0, 0, -0.1);
+      let s = group(seat, 0, 0, -0.1);
       s.rotation.y = (j * tau) / 5;
       box(s, 0, 0.182, 0.2, 0.086, 0.085, 0.5, mDark, 0.03);
       ball(s, 0, 0.119, 0.44, 0.072, 0.058, 0.072, black);
@@ -509,9 +516,12 @@ export function studio(container, labels, choose) {
         n === 1 ? "#33405b" : white,
       );
       hands.push(a);
-      ball(rig, 0.23 * i, 0.74, 0.29, 0.164, 0.173, 0.324, ink);
-      ball(rig, 0.232 * i, 0.57, 0.47, 0.168, 0.27, 0.17, ink);
-      ball(rig, 0.232 * i, 0.286, 0.55, 0.183, 0.132, 0.27, white);
+      const leg = group(feet, 0.231 * i, 0.85, 0);
+      rod(leg, 0, -0.346, 0, 0.157, 0.669, ink);
+      ball(leg, 0, -0.721, 0.1, 0.193, 0.134, 0.274, white);
+      ball(seated, 0.23 * i, 0.74, 0.29, 0.164, 0.173, 0.324, ink);
+      ball(seated, 0.232 * i, 0.57, 0.47, 0.168, 0.27, 0.17, ink);
+      ball(seated, 0.232 * i, 0.286, 0.55, 0.183, 0.132, 0.27, white);
     }
     let dark = "#2b2630",
       outer = ["#f4803b", "#2e3754", "#f4d0ff", "#daf9ef"][n];
@@ -628,7 +638,17 @@ export function studio(container, labels, choose) {
         }
       }
     }
-    chars.push({ head, hands, eyes, rig, blink: rand() * 4, active: false, n });
+    chars.push({
+      feet,
+      seated,
+      head,
+      hands,
+      eyes,
+      rig,
+      blink: rand() * 4,
+      active: false,
+      n,
+    });
   }
   function desk(n, x, z, angle) {
     let d = group(room, x, 0.069, z);
@@ -794,20 +814,244 @@ export function studio(container, labels, choose) {
       b.rotation.y = j * -0.148;
     }
   }
-  desk(0, -2.75, -2.14, 0.125);
-  desk(1, 1.98, -2.14, -0.14);
-  desk(2, -1.99, 2.49, 0.108);
-  desk(3, 2.74, 2.49, -0.15);
-  let bean = group(room, -5.91, 0.02, 4.42);
-  rod(bean, 0, 0.276, 0, 0.504, 0.56, "#ac6046", 0.383);
-  rod(bean, 0, 0.552, 0, 0.532, 0.102, "#dc8053");
-  plant(bean, 0, 0, 0, 1.55, "#f38d61");
-  let low = group(room, 5.77, 0, 4.71);
-  rod(low, 0, 0.51, 0, 0.94, 0.145, oak);
-  rod(low, 0, 0.23, 0, 0.32, 0.47, timber, 0.41);
-  books(low, -0.64, 0.59, 0.12, 5);
-  plant(low, 0.402, 0.59, 0, 0.611);
-  function setTime(mode) {
+  // The middle corridor stays clear, with openings between the four wings.
+  desk(0, -7.62, -2.45, 0.11);
+  desk(1, 0.36, -2.4, -0.08);
+  desk(2, -2.32, 2.74, 0.1);
+  desk(3, 2.28, 2.74, -0.115);
+  function sign(p, x, y, z, w, text, bg = ink, fg = white) {
+    const map = texture(560, 112, (g, w, h) => {
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = fg;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.font = "bold 56px sans-serif";
+      g.fillText(text, w / 2, h / 2 + 3, w - 32);
+    });
+    const panel = plane(p, x, y, z, w, w / 5, new T.MeshBasicMaterial({ map }));
+    return panel;
+  }
+  function border(x, z, w, d, c, h = 0.045) {
+    box(room, x, h, z, w, 0.07, d, c, 0.034);
+    for (let i of [-1, 1]) {
+      box(
+        room,
+        x,
+        h + 0.038,
+        z + i * (d / 2 - 0.15),
+        w - 0.27,
+        0.008,
+        0.035,
+        ivory,
+      );
+      box(
+        room,
+        x + i * (w / 2 - 0.15),
+        h + 0.038,
+        z,
+        0.035,
+        0.008,
+        d - 0.27,
+        ivory,
+      );
+    }
+  }
+  function wall(x, z, len, turn = false, height = 1.65) {
+    let wall = group(room, x, 0, z);
+    if (turn) wall.rotation.y = PI / 2;
+    let glass = new T.MeshPhysicalMaterial({
+      color: 0xa7e6e5,
+      opacity: 0.22,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.18,
+    });
+    let pane = box(wall, 0, height / 2, 0, len, height, 0.06, glass);
+    pane.castShadow = false;
+    box(wall, 0, 0.13, 0, len, 0.23, 0.14, timber, 0.025);
+    box(wall, 0, height, 0, len, 0.077, 0.125, ink, 0.02);
+    box(wall, 0, height * 0.48, 0, len, 0.048, 0.085, ivory);
+    for (let i = 0, m = Math.ceil(len / 2.4); i <= m; i++)
+      box(
+        wall,
+        len * (i / m - 0.5),
+        height / 2,
+        0,
+        0.085,
+        height + 0.07,
+        0.125,
+        ink,
+        0.017,
+      );
+  }
+  // Director's office, walnut return, reading corner and brass desk plate.
+  border(-7.55, -2.85, 5.48, 5.48, "#386863");
+  wall(-4.8, -3.91, 3.97, true, 2.71);
+  wall(-7.6, 0.04, 5.55, false, 1.16);
+  sign(room, -7.18, 2.2, -5.4, 2.77, "DIRECTOR", "#324937", "#ffdf99");
+  plant(room, -9.65, 0, -1.0, 1.38, "#efb054");
+  plant(room, -5.45, 0, -5.16, 1.16);
+  const boss = desks[0];
+  box(boss, 0, 0.56, 0.952, 3.54, 0.92, 0.183, "#814332", 0.04);
+  for (let i = -9; i <= 9; i++)
+    box(boss, i * 0.178, 0.56, 1.05, 0.052, 0.84, 0.032, "#a86445", 0.009);
+  box(boss, 0, 1.04, 0.44, 3.78, 0.161, 1.29, "#a85c3b", 0.052);
+  box(boss, 0, 0.77, 1.09, 1.45, 0.35, 0.05, "#edb055", 0.02);
+  sign(boss, 0, 0.77, 1.123, 1.39, "CLAUDE", "#6f3929", "#fff2ca");
+  // A glass meeting room, planning board and four visitor chairs.
+  border(7.68, -2.9, 5.4, 5.41, "#8b7cab");
+  wall(4.84, -3.97, 3.86, true, 2.71);
+  wall(7.68, 0.04, 5.57, false, 1.16);
+  sign(room, 7.48, 3.79, -5.45, 3.28, "MEETING ROOM", "#524472");
+  const mt = group(room, 7.65, 0, -2.73);
+  box(mt, 0, 1.035, 0, 3.46, 0.18, 1.57, maple, 0.086);
+  for (let i of [-1, 1]) {
+    box(mt, i * 1.17, 0.5, 0, 0.14, 0.98, 1.17, timber, 0.03);
+    for (let j of [-1, 1]) {
+      let c = group(mt, i * 0.87, 0, j * 1.21);
+      c.rotation.y = j > 0 ? PI : 0;
+      let tint = j === 1 ? "#3d5573" : "#597090";
+      shade(c, 0, 0.087, 0, 1.3, 1.24);
+      rod(c, 0, 0.23, 0, 0.11, 0.37, ink);
+      rod(c, 0, 0.12, 0, 0.365, 0.07, steel);
+      box(c, 0, 0.55, 0, 0.91, 0.18, 0.79, tint, 0.087);
+      box(c, 0, 0.98, -0.37, 0.92, 1, 0.155, tint, 0.074);
+      box(c, 0, 1.12, -0.28, 0.65, 0.062, 0.024, "#abc4d7");
+      box(
+        mt,
+        i * 1.03,
+        1.14,
+        j * 0.45,
+        0.43,
+        0.042,
+        0.45,
+        ivory,
+        0.017,
+      ).rotation.y = 0.13 * i * j;
+    }
+  }
+  rod(mt, 0, 1.19, 0, 0.25, 0.13, steel);
+  rod(mt, 0, 1.26, 0, 0.188, 0.02, glow("#88faff"));
+  let whiteboard = group(room, 7.47, 2.25, -5.49);
+  box(whiteboard, 0, 0, 0, 4, 2.39, 0.107, ink, 0.05);
+  box(whiteboard, 0, 0, 0.052, 3.87, 2.23, 0.05, white, 0.025);
+  for (let i = 0; i < 3; i++) {
+    box(whiteboard, -1.22 + i * 1.28, 0.81, 0.095, 0.88, 0.08, 0.02, steel);
+    for (let j = 0; j < 5 - i; j++)
+      box(
+        whiteboard,
+        -1.52 + i * 1.28 + (j % 2) * 0.48,
+        0.42 - Math.floor(j / 2) * 0.47,
+        0.103,
+        0.37,
+        0.36,
+        0.025,
+        ["#ffba63", "#e69ddb", "#77ceb8"][i],
+      ).rotation.z = 0.22 * (rand() - 0.5);
+  }
+  box(whiteboard, 0, -1.23, 0.07, 3.68, 0.08, 0.29, timber);
+  plant(room, 9.83, 0, -4.8, 1.58);
+  // Coffee counter and lounge.
+  border(-7.76, 3.5, 5.0, 5.55, "#b96c61");
+  wall(-5.11, 4.74, 3.27, true, 1.2);
+  box(room, -7.7, 0.36, 6.19, 5.21, 0.72, 0.163, "#924b3d", 0.054);
+  sign(room, -7.7, 0.379, 6.277, 2.94, "BREAK ROOM", "#924b3d");
+  let low = group(room, -7.57, 0, 4.05);
+  rod(low, 0, 0.58, 0, 0.811, 0.145, maple);
+  rod(low, 0, 0.31, 0, 0.255, 0.49, timber, 0.381);
+  plant(low, 0.25, 0.673, 0, 0.51);
+  box(
+    low,
+    -0.295,
+    0.681,
+    0.16,
+    0.471,
+    0.054,
+    0.57,
+    "#6380be",
+    0.026,
+  ).rotation.y = -0.22;
+  box(low, -0.25, 0.74, 0.16, 0.431, 0.059, 0.57, ivory, 0.026).rotation.y =
+    0.14;
+  for (let i of [0, 1]) {
+    rod(
+      cred,
+      0.16 + i * 0.34,
+      1.56,
+      0.1,
+      0.12,
+      0.24,
+      i ? "#ffcf4f" : "#ffffff",
+    );
+    rod(cred, 0.16 + i * 0.34, 1.682, 0.1, 0.1, 0.01, "#452325");
+  }
+  plant(room, -5.91, 0, 5.61, 1.36, "#dfaa7f");
+  // Tile, washbasin, mirrors and two privacy stalls. A closed stall hides the visitor.
+  const wash = group(room, 7.96, 0, 3.6);
+  const tileMap = texture(512, 512, (g, w, h) => {
+    g.fillStyle = "#80a8ac";
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++)
+      for (let k = 0; k < 8; k++) {
+        g.fillStyle = (i + k) % 2 ? "#c3ddd4" : "#e2e9dc";
+        g.fillRect(i * 64, k * 64, 62, 62);
+      }
+  });
+  flat(
+    wash,
+    0,
+    0.072,
+    0,
+    5.01,
+    5.24,
+    new T.MeshStandardMaterial({ map: tileMap }),
+  );
+  box(wash, 0, 1.08, -2.64, 5.04, 2.16, 0.138, "#558888", 0.04);
+  box(wash, 0, 2.2, -2.64, 5.07, 0.1, 0.195, "#30576b", 0.026);
+
+  box(wash, -1.31, 0.54, -1.96, 1.9, 1.05, 0.84, "#447d77", 0.067);
+  box(wash, -1.31, 1.06, -1.96, 2.04, 0.16, 0.97, ivory, 0.063);
+  for (let x of [-1.78, -0.84]) {
+    ball(wash, x, 1.124, -1.92, 0.372, 0.058, 0.283, "#8fbfc1");
+    rod(wash, x, 1.278, -2.29, 0.033, 0.3, steel);
+    line(wash, [x, 1.43, -2.29], [x, 1.43, -2.08], 0.035, steel);
+    box(wash, x, 1.746, -2.51, 0.72, 0.82, 0.091, "#a1cfdf", 0.043);
+  }
+  for (let i = 0; i < 2; i++) {
+    let stall = group(wash, 1.29, 0, -1.41 + i * 2.41);
+    for (let j of [-1, 1])
+      box(stall, 0, 0.97, j * 1.16, 2.36, 1.85, 0.084, "#689691", 0.03);
+    box(stall, 0.934, 0.641, 0, 0.313, 1.115, 0.87, white, 0.068);
+    box(stall, 0.93, 1.223, 0, 0.394, 0.09, 0.92, ivory, 0.04);
+    rod(stall, 0.235, 0.355, 0, 0.39, 0.55, ivory, 0.298);
+    ball(stall, 0.235, 0.642, 0, 0.612, 0.167, 0.456, white);
+    ball(stall, 0.225, 0.796, 0, 0.421, 0.036, 0.286, "#86b4c8");
+    const gate = box(stall, -1.15, 1, 0, 0.102, 1.73, 2.19, "#327173", 0.047);
+    box(stall, -1.217, 1.18, 0.71, 0.074, 0.175, 0.251, "#d6efd9");
+    ball(stall, -1.25, 1.08, 0.71, 0.089, 0.09, 0.095, maple);
+  }
+  box(wash, 0, 0.36, 2.58, 5.03, 0.72, 0.17, "#3a6870", 0.038);
+  sign(wash, 0, 0.38, 2.67, 2.94, "RESTROOMS", "#3a6870");
+  box(wash, -2.47, 0.61, 1.67, 0.12, 1.17, 1.87, "#609390", 0.04);
+  plant(wash, -1.62, 0.09, 1.74, 1.08);
+  // Low planters along the entry, with a clear central aisle.
+  for (let i of [-1, 1]) {
+    const bed = group(room, i * 3.6, 0, 5.75);
+    box(bed, 0, 0.39, 0, 3.5, 0.77, 0.78, "#87452d", 0.052);
+    box(bed, 0, 0.756, 0, 3.62, 0.114, 0.83, oak, 0.04);
+    for (let j = -8; j <= 8; j++)
+      box(bed, j * 0.198, 0.39, 0.4, 0.12, 0.667, 0.052, "#be7650", 0.02);
+    for (let j = -2; j <= 2; j++)
+      plant(bed, j * 0.637, 0.52, 0, 0.72 + rand() * 0.34, "#97654d");
+  }
+  let currentMode;
+  function setTime(mode, now = new Date()) {
+    minuteHand.rotation.z = (-now.getMinutes() * tau) / 60;
+    hourHand.rotation.z =
+      (-((now.getHours() % 12) + now.getMinutes() / 60) * tau) / 12;
+    if (mode === currentMode) return;
+    currentMode = mode;
     let a = modes[mode];
     if (!a) return;
     skyLight.color.setHex(a[7]);
@@ -821,7 +1065,7 @@ export function studio(container, labels, choose) {
     scene.background = new T.Color(a[0]);
     renderer.shadowMap.needsUpdate = true;
   }
-  let def = { angle: -0.215, pitch: 0.545, zoom: 1, x: 0, z: 0, y: 1.59 },
+  let def = { angle: -0.096, pitch: 0.684, zoom: 1, x: 0, z: -0.07, y: 2.02 },
     cur = { ...def },
     goal = { ...def };
   let w = 0,
@@ -832,6 +1076,136 @@ export function studio(container, labels, choose) {
     last = 0,
     held = 0;
   let reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // One visitor in the hall at a time leaves clear paths and readable labels.
+  const turns = [1, 2, 3, 0],
+    stops = [0, 1, 2, 1, 3, 2, 0, 2, 1, 0, 3];
+  let nextBreak = 12,
+    idle = 0,
+    turn = 0,
+    visitor = null;
+  chars.forEach((c) => {
+    room.attach(c.rig);
+    c.rig.userData.seat = c.n;
+    c.home = c.rig.position.clone();
+    c.facing = desks[c.n].rotation.y;
+    c.shadow = shade(room, 0, 0.095, 0, 1.57, 1.07, 0.46);
+    c.shadow.visible = false;
+    c.rig.traverse((obj) => {
+      obj.castShadow = false;
+    });
+  });
+  let meeting = false,
+    meetingTime = 0,
+    returningTime = 0;
+  function gather(dt) {
+    if (!meeting && !chars.some((c) => c.conference)) return false;
+    if (meeting) meetingTime += dt;
+    else returningTime += dt;
+    chars.forEach((c) => {
+      const n = c.n;
+      if (!c.conference) {
+        if (!meeting || meetingTime < [0, 0.17, 0.36, 0.05][n]) return;
+        c.conference = conferenceTrip(n, [c.home.x, c.home.z]);
+      }
+      const t = c.conference;
+      const exit = !meeting && returningTime >= [0.42, 0.78, 0, 0.27][n];
+      if (meeting && t.returning) t.returning = false;
+      if (t.rest > 0 && !exit) t.rest = 30;
+      let v = step(t, dt, exit);
+      if (reduced) {
+        for (let j = 0; j < 150 && !v.done && !v.waiting; j++)
+          v = step(t, 0.12, exit);
+      }
+      const atTable = !!v.waiting && !v.done;
+      c.seated.visible = atTable || v.done;
+      c.feet.visible = !c.seated.visible;
+      c.shadow.visible = !c.seated.visible;
+      c.walk = c.feet.visible;
+      c.wave = c.walk ? Math.sin(t.stride) : 0;
+      c.feet.children[0].rotation.x = c.wave * 0.5;
+      c.feet.children[1].rotation.x = -c.wave * 0.5;
+      c.shadow.position.set(t.x, 0.095, t.z);
+      if (v.done) {
+        c.rig.position.copy(c.home);
+        c.rig.rotation.y = c.facing;
+        c.rig.scale.setScalar(1);
+        c.conference = null;
+      } else {
+        c.rig.position.set(t.x, 0.095 + Math.abs(c.wave) * 0.055, t.z);
+        const dy = v.heading - c.rig.rotation.y;
+        c.rig.rotation.y +=
+          Math.atan2(Math.sin(dy), Math.cos(dy)) *
+          (reduced ? 1 : Math.min(1, dt * 14));
+        c.rig.scale.setScalar(1 - 0.135 * clamp(t.x - 4.8, 0, 1));
+      }
+    });
+    return true;
+  }
+  function stroll(dt) {
+    if (!visitor && gather(dt)) return;
+    if (reduced) return;
+    if (!visitor) {
+      idle += dt;
+      if (idle < nextBreak) return;
+      const c = chars[turns[turn % 4]];
+      if (c.active) {
+        turn++;
+        idle = 0;
+        nextBreak = 2;
+        return;
+      }
+      c.trip = trip(c.n, [c.home.x, c.home.z], stops[turn % stops.length]);
+      visitor = c;
+      turn++;
+    }
+    const c = visitor,
+      t = c.trip,
+      v = step(t, dt, meeting || c.active || c.recalled);
+    const { rig, feet, seated, shadow, n } = c;
+    c.walk = !v.waiting && !v.done;
+    c.wave = c.walk ? Math.sin(t.stride) : 0;
+    seated.visible = v.done;
+    feet.visible = !v.done;
+    shadow.visible = rig.visible = !v.hidden;
+    if (v.done) {
+      rig.position.copy(c.home);
+      rig.rotation.y = c.facing;
+      shadow.visible = false;
+      visitor = null;
+      c.trip = null;
+      c.recalled = false;
+      nextBreak = 11 + (turn % 4) * 2.5;
+      idle = 0;
+      labels[n].removeAttribute("data-away");
+    } else {
+      rig.position.set(t.x, 0.116 + 0.053 * Math.abs(c.wave), t.z);
+      const diff = v.heading - rig.rotation.y;
+      rig.rotation.y +=
+        Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 12);
+      feet.children[0].rotation.x = c.wave * 0.55;
+      feet.children[1].rotation.x = -c.wave * 0.55;
+      shadow.position.set(t.x, 0.095, t.z);
+      const status = c.active
+        ? ""
+        : t.returning
+          ? "Returning"
+          : v.waiting
+            ? t.place.label
+            : "Walking";
+      if (labels[n].dataset.away !== status) labels[n].dataset.away = status;
+    }
+    const status = document.getElementById("status" + n);
+    if (status && status.dataset.work === "Idle")
+      status.textContent = visitor
+        ? v.hidden
+          ? "Break"
+          : v.waiting
+            ? t.place.label
+            : t.returning
+              ? "Returning"
+              : "Walking"
+        : "Idle";
+  }
   function resize() {
     w = container.clientWidth;
     h = container.clientHeight;
@@ -843,7 +1217,7 @@ export function studio(container, labels, choose) {
       ca = Math.cos(cur.angle),
       sa = Math.sin(cur.angle),
       el = Math.cos(cur.pitch);
-    let W = Math.max(w < 600 ? 11.55 : 13.15, (8.53 * w) / h) / cur.zoom,
+    let W = Math.max(22.12, (12.26 * w) / h) / cur.zoom,
       H = (W * h) / w;
     Object.assign(camera, {
       left: -W / 2,
@@ -866,11 +1240,14 @@ export function studio(container, labels, choose) {
     chars.forEach(({ n, rig }) => {
       let b = labels[n];
       rig.getWorldPosition(point);
-      point.y = [3.05, 3, 3.22, 3.1][n];
+      const nearSeat = n >= 2 && chars[n].conference?.rest > 0;
+      b.classList.toggle("near-seat", nearSeat);
+      point.y = nearSeat ? 0.52 : [3.05, 3, 3.22, 3.1][n] * rig.scale.x;
       point.project(camera);
       let x = (point.x + 1) * 0.5 * w,
-        y = (1 - point.y) * 0.5 * h;
-      let outside = x < -20 || x > w + 20 || y > h + 30 || y < -40;
+        y = (1 - point.y) * 0.5 * h + (nearSeat ? 40 : 0);
+      let outside =
+        !rig.visible || x < -20 || x > w + 20 || y > h + 30 || y < -40;
       x = Math.min(w - 46, Math.max(46, x));
       y = Math.max(50, y);
       for (let v of boxes)
@@ -885,7 +1262,7 @@ export function studio(container, labels, choose) {
   function animate(ms) {
     requestAnimationFrame(animate);
     if (document.hidden) return;
-    if (document.querySelector("dialog[open]") && ms - last < 750) return;
+    if (document.querySelector("dialog[open]") && ms - last < 700) return;
     let moving = false;
     for (let k in goal)
       if (Math.abs(goal[k] - cur[k]) > 0.00016) {
@@ -893,23 +1270,28 @@ export function studio(container, labels, choose) {
         cur[k] += (goal[k] - cur[k]) * (reduced ? 1 : 0.22);
       }
     if (!moving && ms - last < (reduced ? 650 : 1000 / 20) && !drag) return;
+    stroll(Math.min(0.255, (ms - last) * 0.001));
     last = ms;
     let t = ms / 1000;
-    chars.forEach(({ n, hands, eyes, head, blink, active }) => {
-      let v = t * 1.5 + n * 1.8;
-      head.rotation.y = -0.078 + 0.106 * Math.sin(v * 0.6);
-      head.rotation.x = 0.066 + (active ? 0.13 : 0) + 0.045 * Math.cos(v);
-      head.rotation.z = 0.026 * Math.sin(v * 1.34);
-      head.position.y =
-        1.989 + (active ? 0.054 : 0.026) * Math.sin(active ? v * 2 : v);
-      for (let i = 0; i < 2; i++)
-        hands[i].rotation.x =
-          (active ? 0.099 : 0.021) *
-          Math.sin((active ? 15 : 3) * t + i * PI + n);
-      for (let e of eyes)
-        e.scale.y =
-          ((t + blink) % 4.7 < 0.115 ? 0.09 : 1) * (n === 3 ? 1 : 0.083);
-    });
+    chars.forEach(
+      ({ n, hands, eyes, head, blink, active, trip, walk, wave }) => {
+        let v = t * 1.5 + n * 1.8;
+        head.rotation.y = -0.078 + 0.106 * Math.sin(v * 0.6);
+        head.rotation.x = 0.066 + (active ? 0.13 : 0) + 0.045 * Math.cos(v);
+        head.rotation.z = 0.026 * Math.sin(v * 1.34);
+        head.position.y =
+          1.989 + (active ? 0.054 : 0.026) * Math.sin(active ? v * 2 : v);
+        for (let i = 0; i < 2; i++)
+          hands[i].rotation.x =
+            trip || walk
+              ? 1.21 + (i ? 1 : -1) * wave * 0.48
+              : (active ? 0.099 : 0.021) *
+                Math.sin((active ? 15 : 3) * t + i * PI + n);
+        for (let e of eyes)
+          e.scale.y =
+            ((t + blink) % 4.7 < 0.115 ? 0.09 : 1) * (n === 3 ? 1 : 0.083);
+      },
+    );
     updateView();
     renderer.render(scene, camera);
   }
@@ -917,7 +1299,7 @@ export function studio(container, labels, choose) {
     return Math.max(l, Math.min(h, v));
   }
   function zoom(v) {
-    goal.zoom = clamp(goal.zoom * v, 0.74, 2.45);
+    goal.zoom = clamp(goal.zoom * v, 0.79, 3.42);
   }
   cv.onwheel = (e) => {
     e.preventDefault();
@@ -968,7 +1350,10 @@ export function studio(container, labels, choose) {
         },
         camera,
       );
-      let hit = ray.intersectObjects(desks, true)[0]?.object;
+      let hit = ray.intersectObjects(
+        [...desks, ...chars.map((c) => c.rig)],
+        true,
+      )[0]?.object;
       if (hit) {
         while (hit && hit.userData.seat == null) hit = hit.parent;
         if (hit) choose(hit.userData.seat);
@@ -981,7 +1366,7 @@ export function studio(container, labels, choose) {
     drag = null;
   };
   new ResizeObserver(resize).observe(container);
-  setTime("dusk");
+
   resize();
   requestAnimationFrame(animate);
   return {
@@ -990,13 +1375,35 @@ export function studio(container, labels, choose) {
     home() {
       goal = { ...def };
     },
+    visit(i) {
+      if (i === 0) {
+        goal = { ...def };
+        return;
+      }
+      const [x, z, zoom] = [
+        null,
+        [-7.5, -2.7, 2.5],
+        [0, 0.24, 1.57],
+        [7.55, -2.94, 2.23],
+        [-7.6, 3.44, 2.48],
+        [7.85, 3.56, 2.6],
+      ][i];
+      goal = {
+        ...def,
+        x,
+        z,
+        zoom,
+        angle: i === 5 ? -0.42 : -0.16,
+        y: i === 3 ? 1.65 : 1.22,
+      };
+    },
     focus(n) {
       let d = desks[n];
       goal = {
         ...def,
         angle: -0.24 + d.rotation.y,
         pitch: 0.32,
-        zoom: 2.12,
+        zoom: 2.69,
         x: d.position.x,
         z: d.position.z,
         y: 1.53,
@@ -1005,8 +1412,36 @@ export function studio(container, labels, choose) {
     orbit(a) {
       goal.angle = clamp(goal.angle + a, -1.49, 1.49);
     },
+    meeting(on) {
+      if (meeting === on) return;
+      meeting = on;
+      idle = 0;
+      if (on) {
+        meetingTime = 0;
+        if (!reduced)
+          goal = {
+            ...def,
+            angle: -0.195,
+            pitch: 0.78,
+            x: 7.55,
+            z: -2.69,
+            y: 1.87,
+            zoom: 2.15,
+          };
+        chars.forEach((c) => {
+          if (c.conference?.returning) {
+            c.conference.index++;
+            c.conference.returning = false;
+          }
+        });
+      } else {
+        returningTime = 0;
+        if (!reduced) goal = { ...def };
+      }
+    },
     active(n, a) {
       chars[n].active = a;
+      if (a && chars[n].trip) chars[n].recalled = true;
     },
   };
 }

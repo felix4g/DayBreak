@@ -144,6 +144,59 @@ static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error){
     if(!answer.length || answer.length>64000){*error=@"Check the CLI version and sign-in. No completed reply under 64,000 characters was found.";return nil;}
     return @{@"answer":answer,@"usage":usage};
 }
+// Link only the two exact task directories. A chooser avoids guessing which
+// Drive account the owner wants or enumerating the rest of the disk.
+static BOOL pairDrive(NSString **err) {
+    NSOpenPanel *panel=[NSOpenPanel openPanel];
+    panel.message=@"Select My Drive in Google Drive for desktop, containing Daybreak Grok Bot and Daybreak Muse. Only these two subfolders will be linked.";
+    panel.canChooseDirectories=YES;panel.canChooseFiles=NO;panel.allowsMultipleSelection=NO;
+    panel.canCreateDirectories=NO;panel.prompt=@"Link both folders";
+    if([panel runModal]!=1){*err=@"Linking canceled. Existing connections are unchanged.";return NO;}
+    NSString *parent=panel.URL.path.stringByResolvingSymlinksInPath;
+    if(!parent.length){*err=@"Select the folder containing both Daybreak folders.";return NO;}
+    NSArray *paths=@[join(parent,@"Daybreak Grok Bot"),join(parent,@"Daybreak Muse")];
+    struct stat meta[2];
+    for(int j=0;j<2;j++){
+        NSString *folder=paths[j];
+        if(lstat(folder.fileSystemRepresentation,&meta[j])||!S_ISDIR(meta[j].st_mode)
+            ||access(folder.fileSystemRepresentation,R_OK|W_OK|X_OK)!=0){
+            *err=@"Choose My Drive with both Daybreak Grok Bot and Daybreak Muse visible and writable. Check Drive sync, or select each folder separately.";return NO;
+        }
+    }
+    if(meta[0].st_dev==meta[1].st_dev&&meta[0].st_ino==meta[1].st_ino){*err=@"The two desks require distinct folders.";return NO;}
+    for(int j=0;j<2;j++){
+        if(![paths[j] isEqual:folderFor(j+1)]){
+            [prefs setObject:paths[j] forKey:key(@"folder",j+1)];
+            [prefs setObject:[NSUUID UUID].UUIDString forKey:key(@"binding",j+1)];
+        }
+        [prefs setBool:NO forKey:key(@"manual",j+1)];
+    }
+    return YES;
+}
+// Only recognize the small, prescribed onboarding assignment. Never read
+// arbitrary folder text into a provider prompt or treat it as a credential.
+static NSString *setupTicket(NSInteger n) {
+    NSString *folder=folderFor(n);
+    if(!folder.length||(n!=1&&n!=2))return @"";
+    NSArray *entries=[files() contentsOfDirectoryAtPath:folder error:NULL];
+    const char *prefix=n==1?"# Daybreak connection test for Grok Bot\n":"# Daybreak connection test for Muse\n";
+    for(NSUInteger j=0;j<entries.count;j++){
+        NSString *name=entries[j];
+        if(name.length!=36||![name hasSuffix:@".task.md"]||strspn(name.UTF8String,"0123456789abcdef")!=28)continue;
+        int fd=open(join(folder,name).fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+        if(fd<0)continue;
+        char buf[1024];struct stat st;
+        ssize_t len=(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_size<1024)?read(fd,buf,1023):-1;
+        close(fd);
+        if(len<1)continue;buf[len]=0;
+        if(!strncmp(buf,prefix,strlen(prefix))&&strstr(buf,"This test contains no project data.")){
+            char ticket[29];memcpy(ticket,name.UTF8String,28);ticket[28]=0;
+            return [NSString stringWithUTF8String:ticket];
+        }
+    }
+    return @"";
+}
+
 static NSDictionary *connection(NSInteger n){
     NSString *kind=mode(n),*folder=folderFor(n);
     if([kind isEqualToString:@"folder"]){
@@ -308,6 +361,12 @@ static BOOL allowedURL(NSString *s){
         if(body)reply(@{@"body":body},nil);else reply(nil,@"Could not read this file as UTF-8.");
         return;
     }
+    if([action isEqual:@"drive"]){
+        if(jobs){reply(nil,@"Wait for active work to finish.");return;}
+        NSString *err=nil;
+        if(!pairDrive(&err)){reply(nil,err);return;}
+        reportConnections(reply);return;
+    }
     if(![p[@"seat"] isKindOfClass:[NSNumber class]]){reply(nil,@"Select a desk.");return;}
     NSInteger n=[p[@"seat"] integerValue];
     if(n<0||n>=4){reply(nil,@"Invalid desk.");return;}
@@ -327,7 +386,9 @@ static BOOL allowedURL(NSString *s){
             panel.canChooseDirectories=YES;panel.canChooseFiles=NO;panel.canCreateDirectories=YES;panel.allowsMultipleSelection=NO;panel.prompt=@"Use folder";
             if([panel runModal]!=1){reply(nil,@"Folder selection canceled.");return;}
             NSString *path=panel.URL.path.stringByResolvingSymlinksInPath;
-            if(!path.length||[path isEqual:NSHomeDirectory()]||[path isEqual:@"/"]||[path isEqual:folderFor(3-n)]){
+            if(!path.length||[path isEqual:NSHomeDirectory()]||[path isEqual:@"/"]||[path isEqual:folderFor(3-n)]
+                || (folderFor(3-n).length && ([path hasPrefix:[folderFor(3-n) stringByAppendingString:@"/"]] ||
+                    [folderFor(3-n) hasPrefix:[path stringByAppendingString:@"/"]]))){
                 reply(nil,@"Choose a separate folder for this agent.");return;
             }
             [prefs setObject:path forKey:key(@"folder",n)];
@@ -339,8 +400,16 @@ static BOOL allowedURL(NSString *s){
         } else {reply(nil,@"Invalid connection.");return;}
         reportConnections(reply);return;
     }
+    if([action isEqual:@"findTest"] && (n==1||n==2) && [mode(n) isEqual:@"folder"]){
+        dispatch_async(dispatch_get_global_queue(0,0),^{
+            @autoreleasepool {
+                NSString *t=setupTicket(n);
+                dispatch_async(dispatch_get_main_queue(),^{reply(@{@"ticket":t},nil);});
+            }
+        });return;
+    }
     if([action isEqual:@"collect"]){
-        if((n!=1&&n!=2)||![mode(n) isEqual:@"folder"]){reply(nil,@"Choose a sync folder first.");return;}
+        if((n!=1&&n!=2)||![mode(n) isEqual:@"folder"]||![str(p[@"binding"]) isEqual:([prefs stringForKey:key(@"binding",n)]?:folderFor(n).lastPathComponent)]){reply(nil,@"Choose a sync folder first.");return;}
         dispatch_async(dispatch_get_global_queue(0,0),^{
             @autoreleasepool{
                 NSString *err=nil;NSDictionary *result=nil;

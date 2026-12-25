@@ -17,9 +17,9 @@
       <nav>
         <button data-action="office" class="selected">
           <i data-lucide="armchair"></i>Office</button
-        ><button data-action="projects">
+        ><button data-action="chat"><i data-lucide="messages-square"></i>Team chat<span id="unread" hidden></span></button><button data-action="projects">
           <i data-lucide="folders"></i>Projects</button
-        ><button data-action="connect">
+        ><button data-action="usage"><i data-lucide="chart-column"></i>Usage</button><button data-action="connect">
           <i data-lucide="cable"></i>Connections
         </button>
       </nav>
@@ -32,21 +32,10 @@
       <section id="stage" aria-label="Office view">
         <div id="world"></div>
         <div class="topbar">
-          <div class="glass" id="lighting">
-            <button data-action="light" id="lightBtn">
-              <i data-lucide="sunset"></i>Sunset<i
-                data-lucide="chevron-down"
-              ></i>
-            </button>
-            <div id="modes" hidden>
-              <button data-action="time" data-v="day">
-                <i data-lucide="sun"></i>Day</button
-              ><button data-action="time" data-v="dusk">
-                <i data-lucide="sunset"></i>Sunset</button
-              ><button data-action="time" data-v="night">
-                <i data-lucide="moon"></i>Night
-              </button>
-            </div>
+          <div class="glass" id="lighting" aria-label="Local clock"></div>
+          <div class="roomTools">
+          <button class="glass" data-action="rooms" aria-expanded="false"><i data-lucide="map"></i>Rooms<i data-lucide="chevron-down"></i></button>
+          <div id="roomList" class="glass" hidden></div>
           </div>
           <button
             class="glass icon"
@@ -110,6 +99,22 @@
         </button>
       </section>
       <aside id="sidebar"></aside>
+      <aside id="teamroom" hidden>
+        <div class="between chathead"><div class="grow"><h2>Team chat</h2><small id="topic"></small></div>
+        <button data-action="exitChat" class="icon" aria-label="Close team chat"><i data-lucide="x"></i></button></div>
+        <div id="messages" role="log" aria-live="polite"></div>
+        <div id="round" hidden></div>
+        <div id="compose">
+          <select id="audience" aria-label="Invite to discussion">
+            <option value="team">All four · Team meeting</option>
+            <option value="0">Claude · Director</option><option value="1">Grok Bot · Research</option>
+            <option value="2">Muse · Design</option><option value="3">Codex · Engineering</option>
+          </select>
+          <textarea aria-label="Message team" id="say" maxlength="3000" rows="3" placeholder="What should we discuss?"></textarea>
+          <small id="chatHint"></small>
+          <button class="primary wide" data-action="sendChat"><i data-lucide="send"></i>Review &amp; send</button>
+        </div>
+      </aside>
     </main>
     <dialog id="modal"></dialog>
     <div id="toast" role="status"></div>

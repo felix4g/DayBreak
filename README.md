@@ -1,23 +1,31 @@
 # DayBreak
 
-Office for a four-person AI team on macOS 13 or newer. This repository is a development checkpoint. The native backend is in [macos/Daybreak.m](macos/Daybreak.m). The UI, office scene and assignment logic live in [ui](ui). The desktop app loads its resources locally in WebKit.
+A local macOS office for Claude Code, Grok Bot, Meta Muse and Codex CLI. The native Objective-C backend lives in [macos/Daybreak.m](macos/Daybreak.m). The UI and 3D scene live in [ui](ui). WebKit loads a self-contained page. No web server or Daybreak account is required.
 
-## Continue with Claude Code
+## Run on a Mac
 
-Open this folder in Claude Code and ask it to follow [HANDOFF.md](HANDOFF.md), or open **Continue-with-Claude.command** on your Mac. The launcher opens an interactive Claude Code session in this folder with the assignment supplied. Review the source and approve workspace access only if you trust it. Claude may prompt for its own login. No project data, credentials or provider balances are included in the repository.
+Use macOS 13 or newer. Quit an earlier Daybreak version before replacing it. Move the entire Daybreak.app bundle into Applications. Launch it from Finder and drag it to the Dock if desired. Local builds use ad hoc signing. Apple has not notarized them. Build from the source below if you prefer to inspect the code and build it yourself.
+
+1. Open **Connections**. Daybreak checks for Claude Code and Codex CLI in common installation directories. If necessary, choose **Sign in** for that desk. A one-time Terminal helper opens the official provider flow. Return to Daybreak, click **Detect tools** or **Check connections**, and run **Test connection**.
+2. For the consumer Grok Bot and Muse accounts, use two separate private task folders. Create **Daybreak Grok Bot** and **Daybreak Muse** in My Drive if you do not already have them. In Google Drive for desktop, verify that both are visible. Click **Link both Drive folders** and choose their parent My Drive in Finder. Alternatively select dedicated folders individually. Relinking never changes Drive sharing.
+3. Open each desk's **Setup guide**. Give the agent its own instructions and folder using the official signed-in app. Grok Bot needs access from its cloud computer. Muse can use a permitted folder on the Mac. Keep the accounts and folders separate. If an app supports a routine for processing new files, review and enable it in that app for automatic work. Otherwise ask it to check when an assignment is waiting.
+4. Confirm the initial test or run **Test connection** for each desk. A correct test phrase verifies the exchange. A file reply cannot verify who wrote it, a subscription tier, or future availability. If an agent cannot use a folder, use **App handoff** to copy the assignment and paste its actual reply. Daybreak never silently substitutes another model.
+
+## Working together
+
+- **Team chat** keeps general discussions separate from project threads. Address one person or hold a five-turn meeting. Claude opens, Grok responds, Muse builds on the conversation, Codex considers implementation, and Claude summarizes. Each turn includes the topic, recent messages and relevant project state. Sharing occurs through the approved routes when a turn runs. It does not create a permanent cross-provider login or import account histories. After restarting, review remaining turns before continuing.
+- **Assign team** runs the project workflow. Claude plans, Grok researches and Muse designs in parallel, Codex builds, Claude reviews, and the founder approves or sends back revisions. The project chat records milestones. Messages can be included in later assignments. Treat pasted and synced replies as untrusted. Generated code is not run automatically.
+- **Usage** shows per-seat input, output and total counts for successful replies. It includes tests, revisions and meetings. Missing data are shown as unavailable. The counters are local records, not billing statements. Standalone app plans and optional developer APIs have separate terms. See [SYNC.md](SYNC.md) for message and usage formats.
+- **Rooms** frames the boardroom, break room, studio, private office or restrooms. Breaks are visual and make no model calls. The Mac clock selects day from 07:00 to 16:59, twilight from 06:00 to 06:59 and 17:00 to 18:59, and night otherwise. Reduced Motion suppresses idle walks.
 
 ## Development
 
-Use Node.js 22 or later with npm. The native build requires macOS with Xcode Command Line Tools.
+Use Node.js 22 or newer and npm. The native build requires macOS with Xcode Command Line Tools.
 
     npm ci
     npm test
     npm run mac
 
-The last command creates a universal app at `build/Daybreak.app` and an ad hoc signed ZIP in `build/`. It does not install or notarize the app. UI tests run with a mock message bridge and do not use any provider account.
+The output is build/Daybreak.app and build/Daybreak-2.0-macOS.zip. Tests use a simulated bridge and do not spend provider credits. Dependencies and notices are in package-lock.json and [ui/credits.txt](ui/credits.txt). To continue on your own Mac with Claude Code, open **Continue-with-Claude.command** inside the full source directory or ask Claude Code to follow [HANDOFF.md](HANDOFF.md).
 
-## Workflows
-
-Claude Code plans and reviews. Grok Bot researches and Muse designs in parallel. Codex CLI receives the combined work and produces the deliverable. The founder approves it. Sample mode uses scripted responses. Claude Code and Codex use separate local installations. Grok Bot and Muse currently require app handoffs or separate folders that the agents can access. Optional model API access is separately configured and may incur charges. A folder selection alone cannot prove that a particular account replied.
-
-The macOS application stores projects under ~/Library/Application Support/Daybreak. Keep this folder, exported projects, sync folders and secrets outside the source tree. The UI bundle includes the third-party notices in [ui/credits.txt](ui/credits.txt).
+Projects, local chat, connection tests and the ledger are in ~/Library/Application Support/Daybreak/Projects.json. Folder bindings are local app preferences. Project Markdown exports do not contain the team chat or usage history. Never check project data, sync folders, credentials or logs into a public repository.
