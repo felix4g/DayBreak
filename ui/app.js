@@ -3,12 +3,42 @@ import { recipients, seatsFor, agenda, transcript } from "./conversation.js";
 import { clockMode, countTokens, summarize, unpackReply } from "./activity.js";
 import { importProject } from "./import.js";
 import {
+  APP,
+  FOLDER_POLL_MS,
+  TURN_CAP,
+  people,
+  roles,
+  seats,
+  stampFor,
   subTeams,
+} from "./config.js";
+import { presets } from "./presets.js";
+import {
+  applyFailure,
+  applySuccess,
+  remainingHeadroom,
+  seatCapacity,
+} from "./capacity.js";
+import {
+  startRound,
+  founderInterrupt,
+  nextDispatch,
+  markLive,
+  completeTurn,
+  liveSeats,
+  roundOpen,
+  skipSeat,
+} from "./router.js";
+import { leadSummary, activeWorkers } from "./report.js";
+import {
   subTeamNote,
   detectExhaustion,
+  classifySeatFailure,
   chooseSeat,
   reviewerFor,
   remainingLabel,
+  failoverBadge,
+  independentOf,
 } from "./routing.js";
 const initial = window.daybreakState;
 const $ = (s) => document.querySelector(s),
@@ -25,36 +55,6 @@ const esc = (s) =>
   );
 const icons = () => lucide.createIcons(),
   icon = (n) => '<i data-lucide="' + n + '"></i>';
-const people = [
-  [
-    "Claude",
-    "Director & reviewer",
-    "#ff9d5c",
-    "Turns the brief into a plan, assigns the team clear deliverables, and checks the finished work against the plan. Can send a draft back for changes.",
-    "https://claude.ai/new",
-  ],
-  [
-    "Grok Bot",
-    "Research analyst",
-    "#86b8ff",
-    "Checks the audience, alternatives and current evidence. Separates sourced facts from assumptions and flags risks for the team.",
-    "https://grok.com/product/bot",
-  ],
-  [
-    "Muse",
-    "Creative director",
-    "#e29be2",
-    "Designs the visual direction, layout, voice and user experience. Hands specific colors, type, copy and interactions to engineering.",
-    "https://muse.ai/",
-  ],
-  [
-    "Codex",
-    "Engineer",
-    "#44d3b3",
-    "Turns research and design into a practical deliverable. Provides code or working drafts, tests and clear limits. Generated code is never run automatically.",
-    "https://chatgpt.com/codex",
-  ],
-];
 function portrait(i) {
   let a = ["#ffe5cf", "#dceafe", "#f3defb", "#c9f6ef"][i],
     c = ["#ff924c", "#293451", "#dfa5ed", "#43cdb6"][i];
@@ -133,6 +133,11 @@ let checks = initial.checks || {};
 // Seats that reported usage-out / rate-limit. Founder can clear by a
 // successful reply or connection test. Reset time is never guessed.
 let exhausted = initial.exhausted || {};
+let health = initial.health || {};
+let failoverOn = initial.failoverOn !== false;
+let budgets = initial.budgets || {};
+let workers = initial.workers || {};
+let streams = {};
 const number = (n) => (n == null ? "—" : n.toLocaleString());
 function logReply(seat, source, mode, usage, stage, pid) {
   ledger.push({
@@ -158,16 +163,40 @@ const seatBusy = (i) =>
   probing.has(i) ||
   !!project?.tasks.some((t) => t.seat === i && t.ticket && !t.answer);
 function liveStatus(i) {
-  if (exhausted[i]) return ["Out of usage", "warn"];
+  const cap = seatCapacity(i, {
+    busy: seatBusy(i),
+    health: health[i],
+    connected: route(i) !== "manual",
+  });
+  if (cap === "exhausted" || exhausted[i]) return ["Out of usage", "warn"];
+  if (cap === "cooling-down") return ["Cooling down", "warn"];
   if (inMeeting(i) || running.has("chat-" + i)) return ["Working", "busy"];
   if (project?.tasks.some((t) => t.seat === i && t.ticket && !t.answer))
     return ["Waiting for reply", "now"];
   if (probing.has(i)) return ["Testing", "busy"];
   if (route(i) === "manual") return ["App handoff", ""];
+  if (cap === "unknown") return ["Unknown", ""];
   return [
     currentCheck(i)?.state === "passed" ? "Connected" : "Configured",
     "ok",
   ];
+}
+function noteFailure(seat, input) {
+  const classified = classifySeatFailure(
+    typeof input === "string" ? { message: input } : input || {},
+  );
+  health[seat] = applyFailure(health[seat], classified);
+  if (classified.state === "exhausted" || classified.state === "cooling-down")
+    exhausted[seat] = {
+      at: Date.now(),
+      note: classified.label,
+      kind: classified.kind,
+    };
+  return classified;
+}
+function noteSuccess(seat) {
+  delete exhausted[seat];
+  health[seat] = applySuccess(health[seat]);
 }
 const routingState = (extraBusy = []) => ({
   busy: new Set(
@@ -175,6 +204,11 @@ const routingState = (extraBusy = []) => ({
   ),
   manual: new Set(people.map((_, i) => i).filter((i) => route(i) === "manual")),
   out: exhausted,
+  cooling: new Set(
+    people
+      .map((_, i) => i)
+      .filter((i) => liveStatus(i)[0] === "Cooling down"),
+  ),
 });
 function usageView(scope = "all") {
   let now = new Date();
@@ -213,7 +247,12 @@ function usageView(scope = "all") {
       "</b><small>" +
       status +
       " · " +
-      (exhausted[i] ? "out of usage · " : "") +
+      (exhausted[i] ? "out of usage · " : liveStatus(i)[0] === "Cooling down" ? "cooling down · " : "") +
+      remainingHeadroom({
+        budget: Number(budgets[i]),
+        used: r.total,
+      }).label +
+      " · " +
       remainingLabel() +
       '</small></div><div class="track"><div style="background:' +
       tint +
@@ -239,7 +278,22 @@ function usageView(scope = "all") {
       '</div><div class="meter-grid">' +
       rows.map(card).join("") +
       "</div></section>" +
-      '<p class="detail">Recorded replies on this Mac, including revisions and connection tests. Each desk uses its own service. The bars compare measured tokens, not account balances; remaining quota is unknown unless a provider reports it, so Daybreak never fabricates a reset time. Heavy work routes to the capable seat with the least measured usage today, and a seat that reports usage-out is routed around with a handoff note in the groupchat. A dash means no count was supplied.</p>' +
+      '<label class="row failoverToggle"><input type="checkbox" id="failoverToggle"' +
+      (failoverOn ? " checked" : "") +
+      ' data-action="toggleFailover" /> Automatic failover and load balancing</label>' +
+      '<p class="detail">Recorded replies on this Mac, including revisions and connection tests. Each desk uses its own service. The bars compare measured tokens, not account balances; remaining quota is unknown unless a provider reports it, so Daybreak never fabricates a reset time. Optional per-seat budgets are labeled estimates. Heavy work routes to the capable seat with the least measured usage today, and a seat that reports usage-out or a classified rate-limit is routed around with a visible handoff badge when automatic failover is on. A dash means no count was supplied.</p>' +
+      people
+        .map(
+          ([name], i) =>
+            '<label class="budgetRow">' +
+            esc(name) +
+            ' budget <input type="number" min="0" step="1" data-budget="' +
+            i +
+            '" value="' +
+            esc(budgets[i] ?? "") +
+            '" placeholder="optional token budget" /></label>',
+        )
+        .join("") +
       (entries.length
         ? "<details><summary>Recent replies</summary>" +
           entries
@@ -450,9 +504,9 @@ function statuses() {
         (probing.has(i) && route(i) !== "folder"),
     );
   });
+  office?.helpers?.(people.map((_, i) => activeWorkers(workers[i]).length));
 }
 import {
-  roles,
   outline,
   buildProject,
   pending,
@@ -493,6 +547,10 @@ function workspace() {
     drafts: Object.fromEntries(draftChat),
     chatOpen: !$("#teamroom").hidden,
     exhausted,
+    health,
+    failoverOn,
+    budgets,
+    workers,
   };
 }
 let restoring = false,
@@ -1130,15 +1188,22 @@ async function copy(value) {
 // headroom routing), move the review seat before the review can run.
 function ensureReviewer(p) {
   const builder = p.tasks[3].seat;
-  if (p.tasks[4].answer || p.tasks[4].seat !== builder) return;
-  const pick = reviewerFor(builder, todayRows(), routingState());
+  if (p.tasks[4].answer) return;
+  const author = p.tasks[3].stamp || stampFor(builder, p.tasks[3].mode);
+  if (
+    p.tasks[4].seat !== builder &&
+    independentOf(author, p.tasks[4].seat, p.tasks[4].mode)
+  )
+    return;
+  const pick = reviewerFor(builder, todayRows(), routingState(), author);
   if (pick) {
     p.tasks[4].seat = pick.seat;
+    p.tasks[4].stamp = pick.stamp;
     updateTeam(
       p,
       "Peer review reassigned to " +
         roles[pick.seat] +
-        " — the reviewer is never the builder (" +
+        " — the reviewer is never the builder and never the author's provider/model (" +
         roles[builder] +
         " built this).",
     );
@@ -1167,13 +1232,17 @@ function finish(p, i, value, source, usage = null, mode = "manual") {
             : "A completed task reply was received.",
       };
   }
-  delete exhausted[p.tasks[i].seat];
+  noteSuccess(p.tasks[i].seat);
+  const unpacked = unpackReply(value);
+  if (unpacked.report) workers[p.tasks[i].seat] = unpacked.report;
   Object.assign(p.tasks[i], {
-    answer: value.trim(),
+    answer: unpacked.answer.trim() || value.trim(),
     source,
     error: "",
     ticket: "",
     at: Date.now(),
+    stamp: stampFor(p.tasks[i].seat, mode),
+    report: unpacked.report || null,
   });
   save();
   return true;
@@ -1349,7 +1418,7 @@ function checkRefresh() {
 function checkResult(i, check, r) {
   if (currentCheck(i) !== check) return;
   const ok = r.answer?.trim() === check.expected;
-  if (ok) delete exhausted[i];
+  if (ok) noteSuccess(i);
   logReply(i, modeLabel(i), route(i), r.usage, "Connection test", "");
   checks[i] = {
     connection: check.connection,
@@ -1461,7 +1530,7 @@ async function pollTests() {
     }
   }
 }
-setInterval(pollTests, 4600);
+setInterval(pollTests, FOLDER_POLL_MS);
 function how() {
   show(
     "How the office works",
@@ -1627,11 +1696,18 @@ async function dispatch(i) {
         "No usable reply. Check the connection or use the app handoff.",
       );
   } catch (e) {
-    const out = detectExhaustion(e.message);
-    if (out) exhausted[n] = { at: Date.now(), note: "usage-out / rate-limited" };
+    const classified = noteFailure(n, {
+      message: e.message,
+      stderr: e.stderr,
+      status: e.status,
+      body: e.body,
+    });
+    const out =
+      classified.kind === "exhausted" || classified.kind === "rate-limit";
     // Inside a founder-approved team run, a free capable seat takes over.
     if (
       automation === p.id &&
+      failoverOn &&
       failoverTask(p, i, out ? roles[n] + " is out of usage" : "request failed")
     ) {
       t.error = "";
@@ -1666,7 +1742,7 @@ function advance() {
   }
   for (let i of jobs) {
     let t = p.tasks[i];
-    if (exhausted[t.seat] && !t.ticket && !running.has(p.id + i))
+    if (exhausted[t.seat] && failoverOn && !t.ticket && !running.has(p.id + i))
       failoverTask(p, i, roles[t.seat] + " is out of usage");
     if (
       route(t.seat) !== "manual" &&
@@ -1737,7 +1813,7 @@ async function checkFolders() {
     watcher = false;
   }
 }
-setInterval(checkFolders, 4600);
+setInterval(checkFolders, FOLDER_POLL_MS);
 // Each project owns its thread. A meeting is a bounded queue of actual
 // provider turns. The queue can resume after a restart, never auto-spending
 // on new turns across a restart or after changing an approved route.
@@ -1746,8 +1822,8 @@ const threadKey = () => (project && !project.demo ? project.id : "general");
 function chatRoom() {
   return (threads[threadKey()] ??= { feed: [], unread: 0, meeting: null });
 }
-function append(item, seat, body, source = "") {
-  item.feed.push({ seat, text: body, source, at: Date.now() });
+function append(item, seat, body, source = "", extra = {}) {
+  item.feed.push({ seat, text: body, source, at: Date.now(), ...extra });
   if ($("#teamroom").hidden && seat !== -1) item.unread++;
 }
 function updateTeam(p, body) {
@@ -1779,11 +1855,25 @@ document.addEventListener("input", (e) => {
 });
 const groupRound = () => chatRoom().meeting?.target === "team";
 function who(m) {
-  return m?.seats[m.index];
+  const live = liveSeats(m);
+  if (live.length) return live[0];
+  return m?.queue?.[0]?.seat ?? m?.seats?.[m.index];
 }
 function inMeeting(i) {
   let m = chatRoom().meeting;
-  return who(m) === i && (meetingBusy || !!m?.ticket);
+  return !!(m?.live?.[i] || running.has("chat-" + i));
+}
+function syncMeetingCompat(m) {
+  if (!m) return;
+  const live = liveSeats(m);
+  const folder = live.find((seat) => m.live[seat]?.ticket);
+  m.ticket = folder != null ? m.live[folder].ticket : "";
+  m.binding = folder != null ? m.live[folder].binding : "";
+  m.index = m.turns || 0;
+  m.seats = m.seats || seatsFor(m.target);
+}
+function stampMessage(seat, mode) {
+  return seat >= 0 ? stampFor(seat, mode) : null;
 }
 function openTeam(open = true, remember = true) {
   if (!open) setWide(false);
@@ -1830,10 +1920,15 @@ function chatHint() {
       : addressed(target) + " · Replies stay visible to the team.";
   $("#workRow").hidden = !sharedFolder();
   $("#workName").textContent = sharedFolder()?.name || "";
-  $("#chatHint").textContent = (busy ? "Draft for later. " : "") + text;
+  $("#chatHint").textContent =
+    (busy ? "You can still send. " : "") +
+    text +
+    " · Turn cap " +
+    TURN_CAP +
+    ".";
   const btn = $("[data-action=sendChat]");
-  btn.disabled = busy || !target;
-  btn.title = busy ? "Finish this round to send" : "Review message (⌘ Return)";
+  btn.disabled = !target;
+  btn.title = "Review message (⌘ Return)";
   $all("#chatPeople button").forEach((b, i) =>
     b.setAttribute(
       "aria-pressed",
@@ -1874,19 +1969,21 @@ $("#say").addEventListener("input", () => {
 $("#say").addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
     e.preventDefault();
-    if (!chatRoom().meeting) reviewChat();
+    reviewChat();
   }
 });
 $("#audience").addEventListener("change", chatHint);
 function skipTurn() {
   const room = chatRoom(),
     m = room.meeting;
-  if (!m || meetingBusy) return;
+  if (!m) return;
   const n = who(m);
+  if (n == null) return;
   append(room, -2, roles[n] + " skipped by the founder. No reply recorded.");
-  m.index++;
-  Object.assign(m, { ticket: "", binding: "", prompt: "", error: "" });
-  if (m.index === m.seats.length) {
+  skipSeat(m, n);
+  m.error = "";
+  syncMeetingCompat(m);
+  if (!roundOpen(m)) {
     room.meeting = null;
     autoMeeting = null;
   }
@@ -1959,7 +2056,7 @@ function renderChat() {
         " · Sub-agent team: " +
         esc(subTeams[i].join(" + ")) +
         '" class="seatCard ' +
-        (seat === i ? "speaking" : "") +
+        (inMeeting(i) || seat === i ? "speaking" : "") +
         (exhausted[i] ? " out" : "") +
         '">' +
         portrait(i) +
@@ -1972,15 +2069,46 @@ function renderChat() {
         "</small><small>" +
         esc(usage) +
         " · " +
-        remainingLabel() +
+        remainingHeadroom({ budget: Number(budgets[i]), used: rows[i].total })
+          .label +
         "</small><small>" +
         esc(subTeams[i].join(" + ")) +
         "</small></button>"
       );
     })
-    .join("");
+    .join("") +
+    people
+      .map(([name], i) => {
+        const report = workers[i];
+        const active = activeWorkers(report);
+        return (
+          '<details class="workerDrawer"><summary>' +
+          esc(name) +
+          " team" +
+          (active.length ? " · " + active.length + " active" : "") +
+          "</summary>" +
+          (report?.workers?.length
+            ? report.workers
+                .map(
+                  (w) =>
+                    "<div>" +
+                    esc(w.name) +
+                    " · " +
+                    esc(w.status) +
+                    (w.result ? " — " + esc(w.result) : "") +
+                    "</div>",
+                )
+                .join("")
+            : "<small>" + esc(subTeams[i].join(" + ")) + " · idle</small>") +
+          "</details>"
+        );
+      })
+      .join("");
   renderApproval();
   chatHint();
+  office?.helpers?.(
+    people.map((_, i) => activeWorkers(workers[i]).length),
+  );
   const log = $("#messages"),
     atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 85;
   log.innerHTML = room.feed.length
@@ -1992,13 +2120,40 @@ function renderChat() {
           });
           if (msg.seat === -2)
             return (
-              '<div class="bulletin">' +
+              '<div class="bulletin' +
+              (String(msg.text).startsWith("Failover") ||
+              String(msg.text).startsWith("Handoff")
+                ? " failover"
+                : "") +
+              '">' +
               esc(msg.text) +
               " <time>" +
               esc(when) +
               "</time></div>"
             );
           const founder = msg.seat === -1;
+          const stamp = msg.stamp
+            ? msg.stamp.agent +
+              " · " +
+              msg.stamp.provider +
+              " · " +
+              msg.stamp.model
+            : "";
+          const workersHtml = msg.report?.workers?.length
+            ? "<details class=\"workers\"><summary>Sub-agents</summary>" +
+              msg.report.workers
+                .map(
+                  (w) =>
+                    "<div><strong>" +
+                    esc(w.name) +
+                    "</strong> · " +
+                    esc(w.status) +
+                    (w.result ? " — " + esc(w.result) : "") +
+                    "</div>",
+                )
+                .join("") +
+              "</details>"
+            : "";
           return (
             '<article class="message">' +
             (founder ? '<b class="founder">Y</b>' : portrait(msg.seat)) +
@@ -2009,8 +2164,9 @@ function renderChat() {
             '</time></div><div class="bubble">' +
             esc(msg.text) +
             "</div>" +
+            workersHtml +
             '<div class="between"><small>' +
-            esc(msg.source) +
+            esc([msg.source, stamp].filter(Boolean).join(" · ")) +
             "</small>" +
             '<div class="row">' +
             (!founder
@@ -2032,28 +2188,36 @@ function renderChat() {
       "</div>";
   $("#round").hidden = !m;
   if (m) {
+    const live = liveSeats(m);
     const waiting = m.ticket
       ? "Waiting for a folder reply"
-      : meetingBusy
+      : live.length || meetingBusy
         ? "Working"
         : m.error
           ? "Needs attention"
-          : route(seat) === "manual"
+          : seat != null && route(seat) === "manual"
             ? "App handoff"
             : "Paused";
+    const names = (live.length ? live : seat != null ? [seat] : [])
+      .map((i) => roles[i])
+      .join(", ");
     $("#round").innerHTML =
       '<div class="between"><strong>' +
-      roles[seat] +
-      " · " +
-      (m.index + 1) +
+      (names || "Team") +
+      " · turn " +
+      ((m.turns || 0) + 1) +
       " of " +
-      m.seats.length +
+      (m.cap || TURN_CAP) +
       "</strong>" +
-      tag(waiting, meetingBusy ? "busy" : "now") +
+      tag(waiting, live.length || meetingBusy ? "busy" : "now") +
       "</div>" +
       (m.error ? "<small>" + esc(m.error) + "</small>" : "") +
+      Object.values(streams)
+        .filter(Boolean)
+        .map((chunk) => '<div class="stream">' + esc(chunk.slice(-400)) + "</div>")
+        .join("") +
       '<div class="actions">' +
-      (!meetingBusy && !m.ticket && route(seat) !== "manual"
+      (!live.length && !meetingBusy && seat != null && route(seat) !== "manual"
         ? btn("resumeChat", "Continue", "primary tiny")
         : "") +
       (!meetingBusy
@@ -2063,13 +2227,11 @@ function renderChat() {
             "secondary tiny",
           )
         : "") +
-      (autoMeeting && meetingBusy
+      (autoMeeting && (meetingBusy || live.length)
         ? btn("pauseChat", "Pause after reply", "flat tiny")
         : "") +
-      (!meetingBusy && m.index + 1 < m.seats.length
-        ? btn("skipChat", "Skip turn", "flat tiny")
-        : "") +
-      (!meetingBusy ? btn("stopChat", "End round", "flat tiny") : "") +
+      (seat != null ? btn("skipChat", "Skip turn", "flat tiny") : "") +
+      btn("stopChat", "End round", "flat tiny") +
       "</div>";
   }
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -2077,16 +2239,13 @@ function renderChat() {
 }
 function reviewChat(resume = false) {
   const m = chatRoom().meeting;
-  if (
-    samplePlaying ||
-    automation ||
-    running.size ||
-    probing.size ||
-    (!project?.demo && project?.tasks.some((t) => t.ticket))
-  )
+  if (samplePlaying || automation || probing.size)
     return tell("Wait for active work or pause the project first.");
   if (!resume && !$("#say").value.trim()) return $("#say").focus();
-  if (!resume && m) return;
+  if (!resume && m) {
+    beginChat(false, true);
+    return;
+  }
   const target = resume ? m.target : chatTarget();
   if (!target) return tell("Check the names at the start of your message.");
   const seats = resume ? m.seats.slice(m.index) : seatsFor(target);
@@ -2124,31 +2283,47 @@ function reviewChat(resume = false) {
       ),
   );
 }
-function beginChat(resume) {
+function beginChat(resume, interrupt = false) {
   const room = chatRoom();
   if (!resume) {
     const target = chatTarget(),
       topic = $("#say").value.trim();
-    if (room.meeting || !topic || !target) return;
-    room.meeting = {
-      target,
-      topic,
-      seats: seatsFor(target),
-      index: 0,
-      work: $("#workMode").checked ? sharedFolder()?.id || "" : "",
-    };
-    append(
-      room,
-      -1,
-      topic,
-      target === "team" ? "All four desks" : "To " + addressed(target),
-    );
-    $("#say").value = "";
-    draftChat.delete(threadKey());
-    $("#audience").value = "team";
+    if (!topic || !target) return;
+    if (room.meeting && (interrupt || room.meeting)) {
+      append(
+        room,
+        -1,
+        topic,
+        target === "team" ? "All four desks" : "To " + addressed(target),
+      );
+      founderInterrupt(
+        room.meeting,
+        topic,
+        target === "team" ? "team" : seatsFor(target),
+      );
+      $("#say").value = "";
+      draftChat.delete(threadKey());
+      $("#audience").value = "team";
+    } else {
+      room.meeting = startRound({
+        target,
+        topic,
+        seats: seatsFor(target),
+        work: $("#workMode").checked ? sharedFolder()?.id || "" : "",
+      });
+      room.meeting.seats = seatsFor(target);
+      append(
+        room,
+        -1,
+        topic,
+        target === "team" ? "All four desks" : "To " + addressed(target),
+      );
+      $("#say").value = "";
+      draftChat.delete(threadKey());
+      $("#audience").value = "team";
+    }
   }
   if (!room.meeting) return;
-  // Resuming was reviewed against the workspace that is selected now.
   if (room.meeting.work) room.meeting.work = sharedFolder()?.id || "";
   autoMeeting = { room, connections: people.map((_, i) => identity(i)) };
   close();
@@ -2161,19 +2336,24 @@ function chatChanged() {
   if ($("#connections")) connect();
   if ($("#usage")) usageView($("#usage").dataset.scope);
 }
-function acceptChat(room, m, answer, mode, usage) {
+function acceptChat(room, m, answer, mode, usage, seat = who(m)) {
   if (!answer?.trim() || room.meeting !== m || room !== chatRoom())
     return false;
-  const i = who(m),
+  const i = seat,
     source =
       mode === "manual"
         ? "App handoff"
         : mode === "folder"
           ? "Folder reply"
           : modeLabel(i);
-  delete exhausted[i];
-  append(room, i, answer.trim(), source);
-  logReply(i, source, mode, usage, "Team chat", threadKey());
+  const unpacked = unpackReply(answer);
+  noteSuccess(i);
+  if (unpacked.report) workers[i] = unpacked.report;
+  append(room, i, leadSummary(unpacked.answer, unpacked.report), source, {
+    stamp: stampFor(i, mode),
+    report: unpacked.report,
+  });
+  logReply(i, source, mode, usage ?? unpacked.usage, "Team chat", threadKey());
   if (mode !== "manual" && currentCheck(i)?.state !== "waiting")
     checks[i] = {
       connection: identity(i),
@@ -2184,12 +2364,14 @@ function acceptChat(room, m, answer, mode, usage) {
           : "Team chat reply received.",
       at: Date.now(),
     };
-  m.index++;
-  m.ticket = "";
+  const capped = completeTurn(m, i, unpacked.answer);
   m.error = "";
-  m.prompt = "";
-  m.binding = "";
-  if (m.index === m.seats.length) {
+  streams[i] = "";
+  syncMeetingCompat(m);
+  if (capped) {
+    append(room, -2, "Round turn cap reached. Further agent mentions were not queued.");
+  }
+  if (!roundOpen(m) || capped) {
     room.meeting = null;
     autoMeeting = null;
     tell("Team discussion complete.");
@@ -2197,8 +2379,8 @@ function acceptChat(room, m, answer, mode, usage) {
   return true;
 }
 // A free seat takes over this turn; the handoff is announced in-thread.
-function failoverChat(room, m, why) {
-  const from = who(m);
+function failoverChat(room, m, why, from = who(m)) {
+  if (!failoverOn) return false;
   m.failovers = m.failovers || [];
   if (m.failovers.length >= 3) return false;
   const pick = chooseSeat(
@@ -2208,44 +2390,92 @@ function failoverChat(room, m, why) {
   );
   if (!pick) return false;
   m.failovers.push(from);
-  m.seats[m.index] = pick.seat;
-  m.ticket = "";
-  m.binding = "";
-  m.prompt = "";
+  if (m.live?.[from]) delete m.live[from];
+  m.queue = m.queue || [];
+  m.queue.unshift({ seat: pick.seat, reason: "failover" });
   m.error = "";
-  append(
-    room,
-    -2,
-    "Handoff: " +
-      roles[from] +
-      " " +
-      why +
-      " — " +
-      roles[pick.seat] +
-      " takes this turn (" +
-      pick.reason +
-      ").",
-  );
+  append(room, -2, failoverBadge(from, pick.seat, why + "; " + pick.reason));
+  syncMeetingCompat(m);
   return true;
 }
-async function advanceChat() {
-  const room = chatRoom(),
-    m = room.meeting;
-  if (
-    !m ||
-    meetingBusy ||
-    m.ticket ||
-    !autoMeeting ||
-    autoMeeting.room !== room
-  ) {
-    chatChanged();
-    return;
-  }
-  const seat = who(m),
+async function runChatSeat(room, m, item) {
+  const seat = item.seat,
     mode = route(seat);
   if (autoMeeting.connections[seat] !== identity(seat)) {
     m.error = "Connection changed. Review the remaining desks.";
     autoMeeting = null;
+    return;
+  }
+  const prompt = agenda(
+    project,
+    room.feed,
+    { ...m, seat, reason: item.reason, index: m.turns, seats: m.seats },
+    m.work && sharedFolder().name,
+  );
+  m.live[seat] = { prompt, reason: item.reason };
+  if (mode === "manual") {
+    syncMeetingCompat(m);
+    return;
+  }
+  const key = "chat-" + seat;
+  running.add(key);
+  meetingBusy = true;
+  try {
+    const r = await post("run", {
+      seat,
+      mode,
+      prompt,
+      binding: available[seat]?.binding || "",
+      ...(m.work ? access(seat, item.reason === "close" ? 4 : -1, m.work) : {}),
+    });
+    if (r.ticket) {
+      markLive(m, seat, {
+        ticket: r.ticket,
+        binding: available[seat].binding,
+        prompt,
+        sentAt: Date.now(),
+      });
+    } else if (r.answer && detectExhaustion(r.answer))
+      throw Error("DAYBREAK_USAGE_OUT");
+    else if (!acceptChat(room, m, r.answer, mode, r.usage, seat))
+      throw Error("No usable reply.");
+  } catch (e) {
+    const classified = noteFailure(seat, {
+      message: e.message,
+      stderr: e.stderr,
+      status: e.status,
+      body: e.body,
+    });
+    const out =
+      classified.kind === "exhausted" || classified.kind === "rate-limit";
+    if (m.live?.[seat]) delete m.live[seat];
+    if (
+      autoMeeting &&
+      failoverChat(
+        room,
+        m,
+        out ? "is out of usage (reset unknown)" : "could not reply",
+        seat,
+      )
+    ) {
+      // replacement is queued
+    } else {
+      m.error = out
+        ? roles[seat] +
+          " is out of usage (reset unknown) and no free seat can take over. Skip the turn or use the app handoff."
+        : e.message || "Check this connection.";
+      if (!failoverOn) autoMeeting = null;
+    }
+  } finally {
+    running.delete(key);
+    meetingBusy = [...running].some((k) => String(k).startsWith("chat-"));
+    syncMeetingCompat(m);
+  }
+}
+async function advanceChat() {
+  const room = chatRoom(),
+    m = room.meeting;
+  if (!m || !autoMeeting || autoMeeting.room !== room) {
     chatChanged();
     return;
   }
@@ -2255,106 +2485,86 @@ async function advanceChat() {
     chatChanged();
     return;
   }
-  m.prompt = agenda(project, room.feed, m, m.work && sharedFolder().name);
-  m.error = "";
-  if (mode === "manual") {
+  m.error = m.error || "";
+  const busy = new Set(
+    [0, 1, 2, 3].filter((i) => running.has("chat-" + i) || m.live?.[i]?.ticket),
+  );
+  const next = nextDispatch(m, {
+    busy,
+    editing: [...running].some((k) => String(k).startsWith("chat-") && (k === "chat-0" || k === "chat-3")),
+    workspace: !!m.work,
+  });
+  if (!next.length) {
+    syncMeetingCompat(m);
+    if (!roundOpen(m) && !liveSeats(m).length) {
+      room.meeting = null;
+      autoMeeting = null;
+    }
     chatChanged();
     return;
   }
-  const key = "chat-" + seat;
-  meetingBusy = true;
-  running.add(key);
   chatChanged();
-  try {
-    const r = await post("run", {
-      seat,
-      mode,
-      prompt: m.prompt,
-      binding: available[seat]?.binding || "",
-      ...(m.work ? access(seat, -1, m.work) : {}),
-    });
-    if (r.ticket) {
-      m.ticket = r.ticket;
-      m.sentAt = Date.now();
-      m.binding = available[seat].binding;
-    } else if (r.answer && detectExhaustion(r.answer))
-      throw Error("DAYBREAK_USAGE_OUT");
-    else if (!acceptChat(room, m, r.answer, mode, r.usage))
-      throw Error("No usable reply.");
-  } catch (e) {
-    const out = detectExhaustion(e.message);
-    if (out)
-      exhausted[seat] = { at: Date.now(), note: "usage-out / rate-limited" };
-    if (
-      autoMeeting &&
-      failoverChat(
-        room,
-        m,
-        out ? "is out of usage (reset unknown)" : "could not reply",
-      )
-    ) {
-      // autoMeeting stays on; the replacement seat runs next.
-    } else {
-      m.error = out
-        ? roles[seat] +
-          " is out of usage (reset unknown) and no free seat can take over. Skip the turn or use the app handoff."
-        : e.message || "Check this connection.";
-      autoMeeting = null;
-    }
-  } finally {
-    running.delete(key);
-    meetingBusy = false;
-    chatChanged();
-  }
-  if (room.meeting && !m.ticket && autoMeeting) await advanceChat();
+  await Promise.all(next.map((item) => runChatSeat(room, m, item)));
+  chatChanged();
+  if (room.meeting && autoMeeting && !liveSeats(room.meeting).some((s) => room.meeting.live[s]?.ticket))
+    await advanceChat();
 }
 async function collectChat() {
   const room = chatRoom(),
     m = room.meeting;
-  if (!m?.ticket || checkingReply) return;
-  const seat = who(m),
-    ticket = m.ticket;
-  if (route(seat) !== "folder" || available[seat].binding !== m.binding) return;
+  if (!m || checkingReply) return;
+  const waiting = liveSeats(m).filter((seat) => m.live[seat]?.ticket);
+  if (!waiting.length) return;
   checkingReply = true;
   try {
-    const r = await post("collect", { seat, ticket, binding: m.binding });
-    if (
-      !r.answer ||
-      m.ticket !== ticket ||
-      room !== chatRoom() ||
-      room.meeting !== m
-    )
-      return;
-    const reply = unpackReply(r.answer);
-    if (detectExhaustion(reply.answer)) {
-      exhausted[seat] = { at: Date.now(), note: "usage-out / rate-limited" };
-      if (failoverChat(room, m, "is out of usage (reset unknown)")) {
-        chatChanged();
-        await advanceChat();
-      } else {
-        m.error =
-          roles[seat] +
-          " is out of usage (reset unknown) and no free seat can take over.";
+    for (const seat of waiting) {
+      const ticket = m.live[seat].ticket;
+      if (route(seat) !== "folder" || available[seat].binding !== m.live[seat].binding)
+        continue;
+      let r;
+      try {
+        r = await post("collect", {
+          seat,
+          ticket,
+          binding: m.live[seat].binding,
+        });
+      } catch {
+        if (m.live[seat]?.ticket !== ticket || room.meeting !== m) continue;
+        m.error = "Check access to this folder.";
         autoMeeting = null;
         chatChanged();
+        continue;
       }
-      return;
-    }
-    if (acceptChat(room, m, reply.answer, "folder", reply.usage)) {
-      if ($("#chatReply") && !$("#chatReply").value) close();
-      await advanceChat();
+      if (!r.answer || room !== chatRoom() || room.meeting !== m || m.live[seat]?.ticket !== ticket)
+        continue;
+      const reply = unpackReply(r.answer);
+      if (detectExhaustion(reply.answer)) {
+        noteFailure(seat, reply.answer);
+        delete m.live[seat];
+        if (failoverChat(room, m, "is out of usage (reset unknown)", seat)) {
+          chatChanged();
+          await advanceChat();
+        } else {
+          m.error =
+            roles[seat] +
+            " is out of usage (reset unknown) and no free seat can take over.";
+          autoMeeting = null;
+          chatChanged();
+        }
+        continue;
+      }
+      if (acceptChat(room, m, r.answer, "folder", reply.usage, seat)) {
+        if ($("#chatReply") && !$("#chatReply").value) close();
+        await advanceChat();
+      }
     }
   } catch {
-    // The founder may have skipped this speaker during the check.
-    if (m.ticket !== ticket || room.meeting !== m) return;
-    m.error = "Check access to this folder.";
-    autoMeeting = null;
-    chatChanged();
+    if (room.meeting !== m) return;
   } finally {
     checkingReply = false;
   }
 }
-setInterval(collectChat, 4600);
+setInterval(collectChat, FOLDER_POLL_MS);
 function manualChat() {
   const room = chatRoom(),
     m = room.meeting,
@@ -2488,7 +2698,9 @@ document.addEventListener("click", async (e) => {
       case "direction": {
         const say = $("#say");
         say.value =
-          "@all New direction — What we're making: … Type (animation/game/website/app/content/research/other): … For whom: … Done looks like: … Budget/stop rule: … Deadline: … Constraints: …";
+          "@all New direction — " +
+          presets.map((p) => p.title).join(" / ") +
+          ". What we're making: … Type (animation/game/website/app/content/research/business/other): … For whom: … Done looks like: … Budget/stop rule: … Deadline: … Constraints: …";
         say.focus();
         say.dispatchEvent(new Event("input"));
         break;
@@ -2521,7 +2733,7 @@ document.addEventListener("click", async (e) => {
           tell("A new reply arrived. Copy this draft before closing.");
           break;
         }
-        if (!acceptChat(chatRoom(), m, t.value, "manual", null)) {
+        if (!acceptChat(chatRoom(), m, t.value, "manual", null, who(m))) {
           tell("Paste the agent’s reply first.");
           break;
         }
@@ -2530,12 +2742,16 @@ document.addEventListener("click", async (e) => {
         break;
       }
       case "stopChat":
-        if (!meetingBusy) {
-          autoMeeting = null;
-          chatRoom().meeting = null;
-          append(chatRoom(), -2, "The founder ended the discussion.");
-          chatChanged();
-        }
+        autoMeeting = null;
+        chatRoom().meeting = null;
+        append(chatRoom(), -2, "The founder ended the discussion.");
+        chatChanged();
+        break;
+      case "toggleFailover":
+        failoverOn = !failoverOn;
+        persist();
+        if ($("#usage")) usageView($("#usage").dataset.scope);
+        renderChat();
         break;
       case "pauseChat":
         autoMeeting = null;
@@ -2864,6 +3080,24 @@ window.addEventListener("beforeunload", (e) => {
   if (running.size) {
     e.preventDefault();
     e.returnValue = true;
+  }
+});
+window.daybreakOnStream = (event) => {
+  if (!event || event.seat == null) return;
+  const seat = Number(event.seat);
+  streams[seat] = ((streams[seat] || "") + (event.chunk || "")).slice(-4000);
+  if (!$("#teamroom").hidden) renderChat();
+};
+document.addEventListener("change", (e) => {
+  if (e.target.id === "failoverToggle") {
+    failoverOn = e.target.checked;
+    persist();
+  }
+  if (e.target.dataset?.budget != null) {
+    const n = Number(e.target.value);
+    if (Number.isFinite(n) && n > 0) budgets[e.target.dataset.budget] = n;
+    else delete budgets[e.target.dataset.budget];
+    persist();
   }
 });
 window.daybreakMenu = (choice) => {

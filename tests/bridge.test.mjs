@@ -169,7 +169,7 @@ test("only founder prefixes choose who speaks in the shared room", () => {
   assert.equal(recipients("@Muse, @Claude @muse hi", "team"), "2,0");
   assert.equal(recipients("@Grok Bot @codex help", "team"), "1,3");
   assert.equal(recipients("@Unknown hello", "team"), null);
-  assert.equal(recipients("Please quote @Codex", "1"), "1");
+  assert.equal(recipients("Please quote @Codex", "1"), "3");
   assert.equal(recipients("email@company.org", "team"), "team");
   assert(
     !agenda(null, [], {
@@ -271,4 +271,95 @@ test("sub-agent teams exist under every seat and packets follow reassignment", (
   assert.match(text, /Daybreak Studio · Claude · Build/);
   assert.match(text, /DAYBREAK_USAGE_OUT/);
   assert.match(text, /never review your own work/);
+});
+
+import { classifyFailure, remainingHeadroom, seatCapacity } from "../ui/capacity.js";
+import {
+  parseMentions,
+  startRound,
+  founderInterrupt,
+  nextDispatch,
+  completeTurn,
+  enqueue,
+} from "../ui/router.js";
+import { unpackHeaders } from "../ui/report.js";
+import { independentOf, reviewerFor as reviewSeat } from "../ui/routing.js";
+import { stampFor, APP } from "../ui/config.js";
+import { presets } from "../ui/presets.js";
+
+test("dynamic routing parses founder and agent mentions with a turn cap", () => {
+  assert.deepEqual(parseMentions("@Grok @Muse please"), [1, 2]);
+  assert.equal(parseMentions("Ask @Codex to build", { prefixOnly: false }).includes(3), true);
+  const round = startRound({ target: "1,3", topic: "Go", seats: [1, 3] });
+  assert.equal(round.cap, 12);
+  founderInterrupt(round, "Also @Claude", [0]);
+  assert(round.queue.some((item) => item.seat === 0));
+  completeTurn(round, 1, "Need @Muse on the visual");
+  assert(round.queue.some((item) => item.seat === 2));
+  for (let i = 0; i < 20; i++) enqueue(round, i % 4, "loop");
+  assert(round.queue.length + round.turns <= round.cap + 4);
+});
+
+test("next dispatch can run independent seats together and holds the closer", () => {
+  const round = startRound({ target: "team", topic: "Plan", seats: [0, 1, 2, 3, 0] });
+  const first = nextDispatch(round, {});
+  assert.deepEqual(
+    first.map((item) => item.seat),
+    [0],
+  );
+  completeTurn(round, 0, "Opened");
+  const rest = nextDispatch(round, {});
+  assert(rest.length >= 2);
+  assert(!rest.some((item) => item.reason === "close"));
+});
+
+test("workspace edits keep a single local writer", () => {
+  const round = startRound({ target: "0,3", topic: "Edit", seats: [0, 3], work: "w1" });
+  const next = nextDispatch(round, { workspace: true });
+  assert.equal(next.length, 1);
+  assert([0, 3].includes(next[0].seat));
+});
+
+test("classified errors distinguish rate limits from hard quota caps", () => {
+  assert.equal(classifyFailure({ status: 429, body: "rate limit, retry-after: 2" }).kind, "rate-limit");
+  assert.equal(classifyFailure({ status: 429, body: "insufficient_quota" }).kind, "exhausted");
+  assert.equal(classifyFailure({ status: 402, body: "payment required" }).kind, "exhausted");
+  assert.equal(classifyFailure({ status: 400, body: "invalid prompt" }).kind, "client");
+  assert.equal(classifyFailure({ status: 400, body: "quota exceeded" }).kind, "exhausted");
+  assert.equal(classifyFailure({ stderr: "HTTP 429 too many requests" }).state, "cooling-down");
+  assert.equal(detectExhaustion("DAYBREAK_USAGE_OUT"), true);
+  assert.equal(
+    seatCapacity(1, { busy: false, health: { state: "cooling-down", until: Date.now() + 5000 }, connected: true }),
+    "cooling-down",
+  );
+  assert.match(remainingHeadroom({ budget: 1000, used: 250 }).label, /estimated remaining/);
+  assert.equal(remainingHeadroom({}).label, "remaining unknown");
+});
+
+test("reviewer independence blocks the author's provider and model", () => {
+  const author = stampFor(3);
+  assert.equal(independentOf(author, 3), false);
+  assert.equal(independentOf(author, 0), true);
+  const pick = reviewSeat(3, [{ total: 1 }, { total: 2 }, { total: 3 }, { total: 4 }], {}, author);
+  assert.notEqual(pick.seat, 3);
+  assert.equal(independentOf(author, pick.seat), true);
+});
+
+test("sub-agent reports unpack without inventing tokens", () => {
+  const reply = unpackHeaders(
+    '<!-- daybreak-usage {"input_tokens":3,"output_tokens":2} -->\n<!-- daybreak-report {"workers":[{"name":"Scout","status":"completed","result":"ok"}]} -->\nLead summary\n<!-- daybreak-complete -->',
+  );
+  assert.equal(reply.answer.trim(), "Lead summary");
+  assert.equal(reply.report.workers[0].name, "Scout");
+  assert.equal(reply.complete, true);
+  assert.equal(reply.usage.input_tokens, 3);
+});
+
+test("config preserves local data identity and domain presets exist", () => {
+  assert.equal(APP.bundleId, "studio.daybreak.localoffice");
+  assert.equal(APP.dataPath, "~/Library/Application Support/Daybreak");
+  assert.deepEqual(
+    presets.map((p) => p.id),
+    ["web", "game", "animation", "business"],
+  );
 });

@@ -8,11 +8,17 @@ For each request the native app writes a UTF-8 file named with a random 28-chara
 
 A folder test asks for a unique phrase. The app also recognizes the initial Daybreak connection test in a newly linked folder. No project content is used for that check. A matching phrase proves that someone with access can read and write the file. It does not authenticate that writer. Test and work files remain in the folders until removed by the owner.
 
+Daybreak also writes `team.md` in the task folder so the seat can read the live shared transcript. A reply may end with `<!-- daybreak-complete -->` or a sibling `.reply.done` file. That completion marker is accepted together with the stable-read check; unmarked files still need two matching reads.
+
 ## Token counts
 
 When a sync client has authoritative counts, it can put this optional first line before the answer.
 
     <!-- daybreak-usage {"input_tokens":120,"output_tokens":48,"total_tokens":168} -->
+
+A seat may also report sub-agents with:
+
+    <!-- daybreak-report {"workers":[{"name":"Scout","status":"completed","result":"Two sources checked"}]} -->
 
 Replace the sample values with provider data. Omit the line if unavailable. Daybreak does not estimate tokens from reply length. App handoffs can record user-supplied counts on the project reply form. The ledger tracks reported usage rather than remaining plan capacity. Claude cache writes and reads are counted with its ordinary input. Codex cached tokens are already included in input. The demo, imports, failed calls and external activity are excluded.
 
@@ -26,11 +32,11 @@ A seat that cannot take work says so explicitly instead of going quiet. The whol
 
     DAYBREAK_USAGE_OUT
 
-Daybreak also treats provider errors mentioning rate limits, quota or 429 as usage-out. The seat is marked **Out of usage** in the groupchat; its reset time stays **unknown** unless the provider reports one — never guess. Inside a run the founder already approved, a free capable seat automatically takes over (capability first, then least measured usage today) and the handoff is announced in the shared thread with the brief, prior replies and recent chat. This is founder-authorized failover, not silent model substitution: outside an approved run, Daybreak surfaces the state and waits. A folder reply is a claim by whoever can write the folder, so it can trigger failover of that seat's own turn but never approval, publishing or access changes.
+Daybreak classifies provider errors instead of treating every failure alike. HTTP `402`, quota/spend-cap messages and `DAYBREAK_USAGE_OUT` mark a seat **exhausted**. A `429` or rate-limit message without quota language marks the seat **cooling-down** for a bounded wait. HTTP `400` is a rejected request unless the body names quota. CLI `stderr` and HTTP error bodies are kept for this classification. Reset time stays **unknown** unless the provider reports one — never guess. Automatic failover is toggleable. When it is on, a free capable seat takes over (capability first, then reported headroom or least measured usage today) and the handoff is announced in the shared thread with a visible failover badge. When it is off, Daybreak surfaces the state and waits. Independent review never falls back onto the author's own provider and model. A folder reply is a claim by whoever can write the folder, so it can trigger failover of that seat's own turn but never approval, publishing or access changes.
 
 ## Sub-agent teams
 
-A seat may spawn sub-agents where its platform supports them (Claude: Planner + Reviewer; Grok Bot: Scout + Fact-checker; Muse: Designer + Producer; Codex: Builder + Tester). The seat stays accountable for the combined result and reports in its reply what each sub-agent did. Sub-agent tokens roll into the seat's `daybreak-usage` line only when the provider reports real counts; otherwise they are unreported, never estimated. A failed sub-agent is reported as failed.
+A seat may spawn sub-agents where its platform supports them (Claude: Planner + Reviewer; Grok Bot: Scout + Fact-checker; Muse: Designer + Producer; Codex: Builder + Tester). The seat stays accountable for the combined result and reports in its reply what each sub-agent did, preferably with a `daybreak-report` workers payload. The main chat shows the lead summary; worker details stay collapsible. Sub-agent tokens roll into the seat's `daybreak-usage` line only when the provider reports real counts; otherwise they are unreported, never estimated. A failed sub-agent is reported as failed.
 
 ## Review verdicts
 

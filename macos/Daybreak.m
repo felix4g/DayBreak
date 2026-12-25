@@ -64,6 +64,16 @@ static NSString *mode(NSInteger n){
     return @"manual";
 }
 // access is empty for an isolated text turn, or read / edit in the workspace.
+static void emitStream(NSInteger seat,NSString *chunk,BOOL isErr){
+    if(!office||!chunk.length)return;
+    NSDictionary *payload=@{@"seat":@(seat),@"chunk":chunk,@"stderr":@(isErr)};
+    NSString *json=readText(encode(payload));
+    if(!json.length)return;
+    NSString *js=[NSString stringWithFormat:@"window.daybreakStream&&window.daybreakStream(%@)",json];
+    dispatch_async(dispatch_get_main_queue(),^{
+        [office evaluateJavaScript:js completionHandler:nil];
+    });
+}
 static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err){
     NSString *shared=nil;BOOL edit=[access isEqualToString:@"edit"];
     if(access.length && !(shared=workspacePath())){*err=@"The shared workspace is unavailable. Choose it again in Connections.";return nil;}
@@ -73,16 +83,18 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
     if(![files() createDirectoryAtPath:tmp withIntermediateDirectories:NO attributes:nil error:NULL]){
         *err=@"Could not open a temporary workspace.";return nil;
     }
-    NSString *source=join(tmp,@"input"), *dest=join(tmp,@"reply"), *wd=join(tmp,@"work");
+        NSString *source=join(tmp,@"input"), *dest=join(tmp,@"reply"), *diag=join(tmp,@"stderr"), *wd=join(tmp,@"work");
     NSString *answer=nil;
     @try {
         BOOL ok=[files() createDirectoryAtPath:wd withIntermediateDirectories:NO attributes:nil error:NULL]
           &&[files() createFileAtPath:source contents:bytes(prompt) attributes:nil]
-          &&[files() createFileAtPath:dest contents:bytes(@"") attributes:nil];
+          &&[files() createFileAtPath:dest contents:bytes(@"") attributes:nil]
+          &&[files() createFileAtPath:diag contents:bytes(@"") attributes:nil];
         if(!ok){*err=@"Could not create the request files."; return nil;}
         NSFileHandle *input=[NSFileHandle fileHandleForReadingAtPath:source];
         NSFileHandle *output=[NSFileHandle fileHandleForWritingAtPath:dest];
-        if(!input||!output){*err=@"Could not access the request files.";return nil;}
+        NSFileHandle *errors=[NSFileHandle fileHandleForWritingAtPath:diag];
+        if(!input||!output||!errors){*err=@"Could not access the request files.";return nil;}
         NSTask *cli=[NSTask new];cli.executableURL=[NSURL fileURLWithPath:cmd];
         cli.currentDirectoryURL=[NSURL fileURLWithPath:shared?:wd];
         if(probe)cli.arguments=n==0?@[@"auth",@"status"]:@[@"login",@"status"];
@@ -95,17 +107,32 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
         for(NSUInteger i=0;i<keys.count;i++) [e removeObjectForKey:keys[i]];
         e[@"PATH"]=[binPaths() componentsJoinedByString:@":"];
         e[@"CLAUDE_CODE_SKIP_PROMPT_HISTORY"]=@"1";e[@"NO_COLOR"]=@"1";
-        cli.environment=e;cli.standardInput=input;cli.standardOutput=output;cli.standardError=[NSFileHandle fileHandleWithNullDevice];
-        BOOL launched=[cli launchAndReturnError:NULL];[input closeFile];[output closeFile];
+        cli.environment=e;cli.standardInput=input;cli.standardOutput=output;cli.standardError=errors;
+        BOOL launched=[cli launchAndReturnError:NULL];[input closeFile];[output closeFile];[errors closeFile];
         if(!launched){*err=@"Could not launch the tool. Check the installation and sign in.";return nil;}
         int remaining=probe?120:shared?18000:3000;
-        while(cli.isRunning && remaining-->0) usleep(100000);
+        NSUInteger seen=0, seenErr=0;
+        while(cli.isRunning && remaining-->0){
+            usleep(100000);
+            NSString *partial=readText([NSData dataWithContentsOfFile:dest]);
+            if(partial.length>seen){emitStream(n,[partial substringFromIndex:seen],NO);seen=partial.length;}
+            NSString *partialErr=readText([NSData dataWithContentsOfFile:diag]);
+            if(partialErr.length>seenErr){emitStream(n,[partialErr substringFromIndex:seenErr],YES);seenErr=partialErr.length;}
+        }
         if(cli.isRunning){
             [cli terminate];*err=@"The tool took too long to reply. Check its sign-in or use an app handoff.";return nil;
         }
         [cli waitUntilExit];
-        if(cli.terminationStatus!=0){*err=[NSString stringWithFormat:@"%@ exited with code %d. Check the tool version, sign-in and quota, or paste an app reply.",cliName(n),cli.terminationStatus];return nil;}
+        NSString *stderrText=readText([NSData dataWithContentsOfFile:diag])?:@"";
+        if(stderrText.length>seenErr)emitStream(n,[stderrText substringFromIndex:seenErr],YES);
+        if(cli.terminationStatus!=0){
+            NSString *detail=stderrText.length?stderrText:@"Check the tool version, sign-in and quota, or paste an app reply.";
+            if(detail.length>1200)detail=[detail substringToIndex:1200];
+            *err=[NSString stringWithFormat:@"%@ exited with code %d. %@",cliName(n),cli.terminationStatus,detail];
+            return nil;
+        }
         answer=probe?@"OK":readText([NSData dataWithContentsOfFile:dest]);
+        if(!probe && stderrText.length && !answer.length){*err=stderrText;return nil;}
     } @finally {
         [files() removeItemAtPath:tmp error:NULL];
     }
@@ -243,8 +270,10 @@ static NSDictionary *dispatchFile(NSInteger n,NSString *prompt,NSString **error)
     NSString *folder=folderFor(n);char ticket[29];unsigned char idBytes[14];arc4random_buf(idBytes,14);
     for(int i=0;i<14;i++)snprintf(&ticket[2*i],3,"%02x",idBytes[i]);
     NSString *job=[NSString stringWithUTF8String:ticket];
-    if(folder.length && [bytes(prompt) writeToFile:join(folder,[job stringByAppendingString:@".task.md"]) atomically:YES])
+    if(folder.length && [bytes(prompt) writeToFile:join(folder,[job stringByAppendingString:@".task.md"]) atomically:YES]){
+        [bytes(prompt) writeToFile:join(folder,@"team.md") atomically:YES];
         return @{@"ticket":job};
+    }
     *error=@"Could not write the assignment. Check the sync folder and its permissions.";return nil;
 }
 static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
@@ -253,20 +282,26 @@ static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
         *error=@"Check the task ID and reconnect the folder.";return nil;
     }
     NSString *path=join(folder,[ticket stringByAppendingString:@".reply.md"]);
+    NSString *donePath=join(folder,[ticket stringByAppendingString:@".reply.done"]);
     int fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0){if(errno==ENOENT)return [NSDictionary dictionary];*error=@"Could not open the reply. Check folder permissions.";return nil;}
     struct stat statbuf;
     if(fstat(fd,&statbuf)!=0 || !S_ISREG(statbuf.st_mode) || statbuf.st_size>256000){close(fd);*error=@"The reply must be a plain text file under 256 KB.";return nil;}
     NSString *stamp=[NSString stringWithFormat:@"%lld:%ld:%ld",(long long)statbuf.st_size,(long)statbuf.st_mtimespec.tv_sec,statbuf.st_mtimespec.tv_nsec];
+    BOOL marked=[files() fileExistsAtPath:donePath];
     @synchronized(stamps){
-        if(![stamp isEqualToString:stamps[path]]){stamps[path]=stamp;close(fd);return [NSDictionary dictionary];}
+        if(!marked && ![stamp isEqualToString:stamps[path]]){stamps[path]=stamp;close(fd);return [NSDictionary dictionary];}
+        stamps[path]=stamp;
     }
     size_t size=(size_t)statbuf.st_size;char *buf=malloc(size+1);if(!buf){close(fd);*error=@"Could not read the reply.";return nil;}
     ssize_t length=read(fd,buf,size);close(fd);
     NSString *result=length==(ssize_t)size?readText([NSData dataWithBytes:buf length:size]):nil;
     free(buf);
     if(!result||result.length>64000){*error=@"Use UTF-8 text up to 64,000 characters.";return nil;}
-    return result.length?@{@"answer":result}:[NSDictionary dictionary];
+    if(result.length && [result rangeOfString:@"<!-- daybreak-complete -->"].location==NSNotFound && !marked){
+        // Unmarked replies still require a stable second read, already enforced above.
+    }
+    return result.length?@{@"answer":result,@"complete":@(marked || [result containsString:@"<!-- daybreak-complete -->"])}:[NSDictionary dictionary];
 }
 static void resultFor(NSInteger seat,NSDictionary *value,NSString *error,Reply reply){
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -300,7 +335,11 @@ static BOOL allowedURL(NSString *s){
             NSString *answer=nil,*error=nil;NSDictionary *used=nil;
             @try {
                 NSInteger code=[(NSHTTPURLResponse *)response statusCode];
-                if(err || code!=200)error=@"The provider did not accept this request. Check the network, API access and quota.";
+                if(err || code!=200){
+                    NSString *body=readText(data)?:@"";
+                    if(body.length>800)body=[body substringToIndex:800];
+                    error=[NSString stringWithFormat:@"HTTP %ld. %@",(long)code,body.length?body:@"The provider did not accept this request. Check the network, API access and quota."];
+                }
                 else {
                     NSDictionary *json=decode(data);used=measures(json[@"usage"]);
                     if(n==1){
