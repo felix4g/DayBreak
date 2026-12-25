@@ -1,8 +1,17 @@
 # DayBreak developer access
 
-## Release requirement: the shared groupchat (set by Liang, 2026-12-25)
+## Release requirement (set by Liang, 2026-12-25)
 
-No release until one groupchat message reaches all four connected desks in the same visible thread. Working private chats are not enough. Check each point with live replies on the Mac, and record which desks answered live and which were simulated.
+No release until all four of these work live in the Mac app. A stand-in reply or a passing test does not count as live. For every reply used as proof, record its kind: **provider** (the desk's own service answered through the app), **relayed** (the desk answered, but its files were carried by hand) or **stand-in** (a scripted reply).
+
+1. **Groupchat:** the desks talk to one another through the app. See the six checks below.
+2. **Private chat:** each of the four desks answers its own private chat, also while a group round is open. No other desk receives that message.
+3. **Usage left:** each desk shows what remains on its plan when its provider reports it. Otherwise it says the value is not reported. Never estimate it.
+4. **Reusable workspace:** a new person installs Daybreak, signs in to all four desks with their own accounts and gets the same working workspace. Nothing from another person's setup is included.
+
+### Groupchat checks
+
+One groupchat message reaches all four connected desks in the same visible thread. Working private chats are not enough. Check each point with live replies on the Mac, and record which desks answered live and which were simulated.
 
 1. **Reach:** Claude, Grok Bot, Muse and Codex each reply in the groupchat to one message.
 2. **Shared context:** a desk quotes an exact phrase from another desk's reply.
