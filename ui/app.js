@@ -2049,7 +2049,8 @@ function privateHint() {
     " gets this · " +
     (route(i) === "manual"
       ? "not connected, so you pass it on yourself"
-      : modeLabel(i) + (leftText(i) ? " · " + leftText(i) : ""));
+      : modeLabel(i) + (leftText(i) ? " · " + leftText(i) : "")) +
+    (sharedFolder() ? " · The team can see file changes" : "");
   const send = $("[data-action=sendChat]");
   send.disabled = false;
   send.title = "Send (⌘ Return)";
@@ -2189,6 +2190,10 @@ function renderChat() {
   $("#say").placeholder = alone
     ? "Message " + roles[privateSeat] + "…"
     : "Message everyone or start with @Claude…";
+  $("#say").setAttribute(
+    "aria-label",
+    "Message " + (alone ? roles[privateSeat] : "team"),
+  );
   const badge = (n) => (n ? '<b class="badge">' + n + "</b>" : "");
   const rows = todayRows();
   const team =

@@ -658,6 +658,7 @@ const wake = async () => {
   qs('.pin[data-v="2"]').click();
   assert.equal(qs("#teamroom h2").textContent, "Muse");
   assert(qs("#mentions").hidden);
+  assert.equal(qs("#say").getAttribute("aria-label"), "Message Muse");
   await talk("Secret plan: a purple logo. @Codex stays out");
   // No review step, and the team round keeps running.
   assert(!qs("#modal").open);
