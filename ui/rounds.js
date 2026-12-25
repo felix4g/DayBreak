@@ -46,8 +46,12 @@ export function startable(m, busy = [], now = Date.now()) {
         (t.part === "close" || o.part === "open"),
     );
     if (others) continue;
-    if (m.target !== "team" && (ready.length || live(m).some((o) => !slow(o))))
-      break;
+    if (m.target !== "team") {
+      if (ready.length || live(m).some((o) => !slow(o))) break;
+      // A second request to a timed-out folder must wait for its first
+      // reply, but the other named desks can still proceed.
+      if (active.includes(t.seat)) continue;
+    }
     if (taken.has(t.seat) || (m.work && local(t.seat) && [...taken].some(local))) {
       // Only a team round can start another queued desk out of order.
       if (m.target !== "team") break;

@@ -93,6 +93,13 @@ test("a busy first desk keeps its place in a named conversation", () => {
   Object.assign(slow.turns[0], { state: "live", ticket: "t", sentAt: 1000 });
   assert.deepEqual(startable(slow, [], 2000), []);
   assert.deepEqual(startable(slow, [], 200000), [slow.turns[1]]);
+  const repeat = startRound({ target: "1", seats: [1] });
+  Object.assign(repeat.turns[0], { state: "live", ticket: "t", sentAt: 1000 });
+  interrupt(repeat, [1, 3]);
+  assert.deepEqual(startable(repeat, [], 181000), []);
+  assert.deepEqual(startable(repeat, [], 181001), [repeat.turns[2]]);
+  finishTurn(repeat.turns[0]);
+  assert.deepEqual(begin(repeat), [1]);
   const team = startRound({ target: "team", seats: [0, 1, 2, 3, 0] });
   finishTurn(team.turns[0]);
   assert.deepEqual(begin(team, [1]), [2, 3]);
