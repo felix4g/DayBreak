@@ -10,7 +10,7 @@ mkdir -p "$HOME_DIR/.local/bin" "$HOME_DIR/Shop" "$HOME_DIR/Documents" "$HOME_DI
 cat > "$HOME_DIR/.local/bin/claude" <<'S'
 #!/bin/bash
 cat >/dev/null
-printf '%s\n' "$PWD" "$@" > "$HOME/claude.args"
+printf '%s\n' "$(pwd -P)" "$@" > "$HOME/claude.args"
 [ -f from-codex.txt ] && seen=yes || seen=no
 echo "claude" > from-claude.txt
 printf '{"type":"result","is_error":false,"result":"claude saw codex: %s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$seen"
@@ -18,7 +18,7 @@ S
 cat > "$HOME_DIR/.local/bin/codex" <<'S'
 #!/bin/bash
 cat >/dev/null
-printf '%s\n' "$PWD" "$@" > "$HOME/codex.args"
+printf '%s\n' "$(pwd -P)" "$@" > "$HOME/codex.args"
 echo "codex" > from-codex.txt
 echo '{"type":"item.completed","item":{"type":"agent_message","text":"codex done"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
