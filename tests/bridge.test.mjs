@@ -199,6 +199,19 @@ test("separate provider counters and no fabricated zeroes", () => {
   assert.equal(countTokens(1, "folder", reply.usage).total, 47);
   assert.equal(unpackReply("plain answer").usage, null);
 });
+test("partial folder usage never changes the reply or fabricates a total", () => {
+  for (const header of ['{"input_tokens":8}', '{"output_tokens":4}', '{"total_tokens":2,"input_tokens":8}', '{bad}']) {
+    const r = unpackReply("<!-- daybreak-usage " + header + " -->\r\nDAYBREAK_PASS");
+    assert(passed(r.answer));
+    assert.equal(r.usage, null);
+  }
+  const report = unpackReply(
+    '<!-- daybreak-usage {"input_tokens":12,"plan_used_percent":45} -->\nDAYBREAK_USAGE_OUT',
+  );
+  assert(usageOut(report.answer));
+  assert.deepEqual(report.plan, { used: 45 });
+  assert.equal(report.usage, null);
+});
 test("idle movement returns to all desks, including interrupted trips", () => {
   for (let n = 0; n < 4; n++)
     for (let stop = 0; stop < 4; stop++)

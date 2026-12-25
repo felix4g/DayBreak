@@ -15,6 +15,8 @@ function measure(row, claude) {
     row.total_tokens ?? (valid(input) && valid(output) ? input + output : null);
   if (
     !valid(total) ||
+    (valid(input) && total < input) ||
+    (valid(output) && total < output) ||
     (valid(input) && valid(output) && total < input + output)
   )
     return null;
@@ -65,18 +67,20 @@ export function unpackReply(answer) {
   // A sync client may attach real usage from a provider response. Never
   // ask a model to guess or estimate these values from character lengths.
   const split = answer.match(/^<!-- daybreak-usage (.{1,512}) -->\r?\n/);
-  if (split) {
-    try {
-      const usage = JSON.parse(split[1]);
-      const tokens = countTokens(-1, "folder", usage),
-        plan = planUsage(usage);
-      if (tokens || plan)
-        return {
-          answer: answer.slice(split[0].length),
-          usage: tokens ? usage : null,
-          ...(plan && { plan }),
-        };
-    } catch {}
+  if (!split) return { answer, usage: null };
+  // A reserved header is never part of a challenge response or routing
+  // command. Partial reports must not prevent an exact reply from matching.
+  const body = answer.slice(split[0].length);
+  try {
+    const usage = JSON.parse(split[1]);
+    const tokens = countTokens(-1, "folder", usage),
+      plan = planUsage(usage);
+    return {
+      answer: body,
+      usage: tokens ? usage : null,
+      ...(plan && { plan }),
+    };
+  } catch {
+    return { answer: body, usage: null };
   }
-  return { answer, usage: null };
 }

@@ -1018,6 +1018,24 @@ body:has(dialog[open]) {
 #roomList button:hover {
   color: #fff;
 }
+#tokenToday {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--wash);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.usageSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.usageSummary small { font-size: 12px; }
 .meter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1356,8 +1374,7 @@ body:has(dialog[open]) {
     gap: 2px;
   }
   #chatPeople button {
-    display: flex;
-    justify-content: center;
+    gap: 2px;
     padding: 5px 1px;
   }
   #chatPeople .portrait {
@@ -1411,7 +1428,7 @@ body:has(dialog[open]) {
 }
 
 /* One-window groupchat: seat status, usage, sub-agent teams, approvals */
-#chatPeople .seatCard { align-content: start; }
+#chatPeople .seatCard { align-content: start; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 #chatPeople .seatCard small { font-size: 10px; color: var(--muted); line-height: 1.35; }
 #chatPeople .seatCard .seatStatus { font-weight: 600; }
 #chatPeople .seatCard .seatStatus.ok { color: #1c8a64; }
