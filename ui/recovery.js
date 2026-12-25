@@ -1,3 +1,4 @@
+import { settleDesks } from "./team.js";
 // Restore content without reactivating a provider or rewinding usage.
 export function prepareRestore(snapshot, current) {
   const invalid = () => {
@@ -8,6 +9,7 @@ export function prepareRestore(snapshot, current) {
   if (!Array.isArray(snapshot?.projects) || (snapshot.schema || 1) > 2)
     invalid();
   const next = JSON.parse(JSON.stringify(snapshot));
+  settleDesks(next.projects);
   const ids = new Set(["general"]);
   for (const p of next.projects) {
     if (
@@ -61,6 +63,7 @@ export function prepareRestore(snapshot, current) {
     current: ids.has(next.current) ? next.current : "",
     ledger: current.ledger,
     checks: current.checks,
+    ...(current.plans && { plans: current.plans }),
     threads,
     drafts,
     draft: typeof next.draft === "string" ? next.draft : "",

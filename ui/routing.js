@@ -11,7 +11,7 @@ export function left(limit) {
 export const spent = (limit) => left(limit) === 0;
 // The connected desk to continue a turn. Prefer one that is free, then the
 // most plan usage left, then a desk that does not report its limits.
-export function cover(from, { modes, limits = {}, busy = [], avoid = [] }) {
+export function cover(from, { modes, limits = {}, busy = [], avoid = [], first = [] }) {
   const options = [3, 0, 1, 2].filter(
     (i) =>
       i !== from &&
@@ -20,6 +20,7 @@ export function cover(from, { modes, limits = {}, busy = [], avoid = [] }) {
       !avoid.includes(i),
   );
   const rank = (i) => [
+    first.includes(i) ? 0 : 1,
     busy.includes(i) ? 1 : 0,
     left(limits[i]) === null ? 1 : 0,
     -(left(limits[i]) ?? 0),
@@ -27,7 +28,8 @@ export function cover(from, { modes, limits = {}, busy = [], avoid = [] }) {
   options.sort((a, b) => {
     const x = rank(a),
       y = rank(b);
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    const k = x.findIndex((v, n) => v !== y[n]);
+    return k < 0 ? 0 : x[k] - y[k];
   });
   return options[0] ?? null;
 }
@@ -39,6 +41,18 @@ export function builder({ modes, limits = {} }) {
   return claude !== null && codex !== null && claude - codex >= 15 ? 0 : 3;
 }
 // Keep a limit seen during a run until a newer provider report clears it.
+// Plan usage reported in folder replies, without entries whose reset passed.
+export function planLimits(plans, now = Date.now()) {
+  const next = {};
+  for (const [seat, p] of Object.entries(plans || {}))
+    if (now < (p.resetsAt ? p.resetsAt * 1000 : p.at + 86400000))
+      next[seat] = {
+        at: p.at / 1000,
+        limited: false,
+        windows: [{ name: "Plan", used: p.used, resetsAt: p.resetsAt }],
+      };
+  return next;
+}
 export function mergeLimits(fresh, marks, now = Date.now()) {
   const next = { ...fresh };
   for (const [seat, mark] of Object.entries(marks)) {
@@ -51,3 +65,13 @@ export function mergeLimits(fresh, marks, now = Date.now()) {
   }
   return next;
 }
+// A desk reports it is out with this line as its whole reply. A reply that
+// only mentions rate limits or errors is normal work.
+export const usageOut = (answer) =>
+  /^[\s`*]*DAYBREAK\\?_USAGE\\?_OUT[\s`*.]*$/.test(answer || "");
+export const subTeams = [
+  ["Planner", "Reviewer"],
+  ["Scout", "Fact-checker"],
+  ["Designer", "Producer"],
+  ["Builder", "Tester"],
+];

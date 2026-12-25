@@ -20,7 +20,8 @@ let useFolders = false,
   team = null,
   requests = [],
   plan = {},
-  full = [];
+  full = [],
+  say4 = null;
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -94,8 +95,9 @@ const calls = async ({ action, params }) => {
             output_tokens: 4,
           },
         ],
-        answer:
-          orders.length === 5
+        answer: say4?.[params.seat]
+          ? say4[params.seat]
+          : orders.length === 5
             ? "PASS\nTest check"
             : "record for stage " + orders.length,
       };
@@ -547,7 +549,7 @@ const wake = async () => {
   assert(qs("#chatPeople").textContent.includes("80% left"));
   click("usage");
   assert(qs("#usage").textContent.includes("80% left"));
-  assert(qs("#usage").textContent.includes("does not report plan usage left"));
+  assert(qs("#usage").textContent.includes("has not reported plan usage left"));
   app.window.close();
   // Codex runs out in the build. Claude builds, so another desk reviews.
   await fresh();
@@ -573,6 +575,25 @@ const wake = async () => {
   assert.deepEqual([...orders].sort(), [0, 1, 2, 3]);
   assert(cache.threads.general.meeting.error.includes("Every connected desk"));
   console.log("PASS: visible takeover, balanced building and independent review");
+  app.window.close();
+  // Desks pass, keep work that mentions limits, and stop when they need you.
+  full = [];
+  say4 = {
+    0: "Added retries for HTTP 429 and rate limit errors.",
+    1: "DAYBREAK_PASS",
+    2: "BLOCKED: Which logo should I use?",
+  };
+  await fresh();
+  await say("@Claude @Grok @Muse @Codex start");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual(orders, [0, 1, 2]);
+  const feed = cache.threads.general.feed.map((m) => m.text);
+  assert(feed.includes(say4[0]));
+  assert(feed.includes("Grok Bot had nothing to add."));
+  assert(!feed.includes("DAYBREAK_PASS"));
+  assert(cache.threads.general.meeting.error.includes("Muse needs your answer"));
+  assert(requests[0].prompt.includes("Do not echo, pad or agree"));
+  console.log("PASS: desks pass, stay concise and pause when blocked");
   app.window.close();
 })().catch((e) => {
   console.error(e);

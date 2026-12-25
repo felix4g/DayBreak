@@ -215,7 +215,18 @@ test("restoring an old workspace cannot replay jobs, roll back usage or resume a
   assert.throws(() => prepareRestore({ projects: [{ id: "bad" }] }, now));
 });
 
-import { left, spent, cover, builder, mergeLimits } from "../ui/routing.js";
+import {
+  left,
+  spent,
+  cover,
+  builder,
+  mergeLimits,
+  planLimits,
+  usageOut,
+  subTeams,
+} from "../ui/routing.js";
+import { packet, deskOf } from "../ui/team.js";
+import { passed, blocked } from "../ui/conversation.js";
 const uses = (...n) => ({ limited: false, windows: n.map((used) => ({ used })) });
 test("takeover uses reported limits, prefers free desks and never guesses", () => {
   const modes = ["cli", "folder", "manual", "cli"];
@@ -236,4 +247,50 @@ test("a limit seen in a run holds until a newer report clears it", () => {
   assert(mergeLimits({ 3: { at: 4, ...uses(20) } }, marks, 6000)[3].limited);
   assert(!mergeLimits({ 3: { at: 6, ...uses(20) } }, marks, 7000)[3].limited);
   assert.deepEqual(marks, {});
+});
+test("only an exact usage-out line hands work over", () => {
+  assert(usageOut("DAYBREAK_USAGE_OUT\n") && usageOut("`DAYBREAK_USAGE_OUT`"));
+  assert(!usageOut("Added retries for HTTP 429 and rate limit errors."));
+  assert(!usageOut("If you are out, reply DAYBREAK_USAGE_OUT."));
+  assert(passed("DAYBREAK_PASS") && !passed("PASS\nAll checks passed."));
+  assert(blocked("Done.\n**BLOCKED:** Which logo?"));
+  assert(!blocked("The request is blocked: see logs."));
+});
+test("folder apps can report real plan usage without token counts", () => {
+  const r = unpackReply(
+    '<!-- daybreak-usage {"plan_used_percent":1.5,"plan_resets_at":"2026-12-31T06:32:00Z"} -->\nDone',
+  );
+  assert.equal(r.answer, "Done");
+  assert.equal(r.usage, null);
+  const reset = Date.parse("2026-12-31T06:32:00Z");
+  assert.deepEqual(r.plan, { used: 1.5, resetsAt: reset / 1000 });
+  const plans = { 1: { ...r.plan, at: reset - 5000 } };
+  assert.equal(left(planLimits(plans, reset - 1)[1]), 98.5);
+  assert.deepEqual(planLimits(plans, reset + 1), {});
+});
+test("a step reassigned by an earlier build can still be restored", () => {
+  const tasks = [0, 1, 2, 0, 3].map((seat) => ({ seat, answer: "done" }));
+  const old = { projects: [{ id: "p", brief: "x", tasks, history: [] }] };
+  const next = prepareRestore(old, {}).projects[0].tasks;
+  assert.deepEqual(next.map((t) => t.seat), [0, 1, 2, 3, 0]);
+  assert.deepEqual(next.map(deskOf), [0, 1, 2, 0, 3]);
+});
+test("sub-agent teams exist under every seat and packets follow reassignment", () => {
+  assert.equal(subTeams.length, 4);
+  assert(subTeams.every((t) => t.length >= 2));
+  const p = {
+    brief: "Make a game",
+    notes: "",
+    history: [],
+    tasks: outline.map(([seat], i) => ({
+      seat,
+      ...(i === 3 && { by: 0 }), // Claude takes the build over from Codex
+      name: outline[i][1],
+      answer: i < 3 ? "done " + i : "",
+    })),
+  };
+  const text = packet(p, 3);
+  assert.match(text, /Daybreak Studio · Claude · Build/);
+  assert.match(text, /DAYBREAK_USAGE_OUT/);
+  assert.match(text, /Never approve your own work/);
 });
