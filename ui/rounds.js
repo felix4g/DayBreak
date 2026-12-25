@@ -1,6 +1,7 @@
 // One chat round. Turns are queued, live or done. Everyone rounds open with
-// Claude, let the other desks work side by side and close with Claude. A list
-// of named desks keeps the order you wrote.
+// Claude, let the other desks work side by side and close with Claude. When
+// Claude is not connected there is no opener or closer: the connected desks
+// simply work side by side. A list of named desks keeps the order you wrote.
 export const INVITES = 4;
 const names = ["claude", "grok", "muse", "codex"];
 const local = (seat) => seat === 0 || seat === 3;
@@ -13,7 +14,16 @@ export function startRound({ target, topic, seats, work = "" }) {
     add(
       m,
       seat,
-      all ? (i ? (i === seats.length - 1 ? "close" : "") : "open") : "",
+      // Only Claude opens or closes, and only around other desks. Giving
+      // those parts to whoever is first or last when Claude is offline
+      // mislabels the turn and serializes the side-by-side desks.
+      all && seat === 0 && seats.length > 1
+        ? i === 0
+          ? "open"
+          : i === seats.length - 1
+            ? "close"
+            : ""
+        : "",
     ),
   );
   return m;
@@ -64,11 +74,12 @@ export function requeue(turn) {
   turn.state = "queued";
 }
 export const finished = (m) => m.turns.every((t) => t.state === "done");
-// Desks a reply asks for by name. Addresses such as team@codex.com do not count.
+// Desks a reply asks for by name, including in brackets or quotes such as
+// [@Codex] or "@Codex". Addresses such as team@codex.com do not count.
 export function mentioned(text) {
   const found = [];
   for (const [, name] of (text || "").matchAll(
-    /(?:^|[\s(*_>])@(claude|grok|muse|codex)\b/gi,
+    /(?:^|[\s(*_>\[{<"'`“‘])@(claude|grok|muse|codex)\b/gi,
   )) {
     const seat = names.indexOf(name.toLowerCase());
     if (!found.includes(seat)) found.push(seat);
@@ -120,9 +131,19 @@ export function reopen(m) {
         state: "live",
         ticket: m.ticket,
         binding: m.binding,
+        sentAt: m.sentAt,
       });
     m = round;
   }
-  for (const t of live(m)) if (!t.ticket) requeue(t);
+  for (const t of m.turns)
+    // Rounds saved before the offline fix can carry an opener or closer
+    // that is not Claude. A covered turn keeps its part: it has "from".
+    if (t.seat !== 0 && t.from === undefined && t.part) t.part = "";
+  for (const t of live(m))
+    if (!t.ticket) requeue(t);
+    // A waiting folder turn saved without a sent time would show NaN and
+    // never count as slow, holding up the close forever. Its wait restarts
+    // at reopen; a real saved sent time is kept above.
+    else if (!Number.isFinite(t.sentAt)) t.sentAt = Date.now();
   return finished(m) && m.asks === undefined ? null : m;
 }

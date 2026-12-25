@@ -1,5 +1,11 @@
 # DayBreak developer access
 
+## Live release directive — CEO (2026-12-25 05:34 PST, relayed by Optimus/Muse)
+
+Liang: "Make sure the groupchat in the app works, the private chat, and the token sync feature which shows how many tokens each agents have left. All must be live. This should be an infrastructure and foundational pipeline multi-AI agent workspace. And you guys are actually talking to each other through the app. Other users like me should just be able to login for all the agents and have this workspace. Get it done."
+
+Division proposed on issue #1 (comment 8067657245): Claude fixes the 5 REVISE blockers + native/login + character remodel; Muse verifies groupchat/private/token-sync, reviews Codex PR #3/#4, writes token truth table + onboarding docs. Muse findings: middle desks are dispatched in parallel with frozen prompts, so they do not see each other's replies in the same round (only Claude's close does) — design decision for Claude: serialize, re-assemble queued folder prompts at dispatch, or make parallelism explicit in UI/prompt. Private-chat privacy holds (board shows dm metadata only, no text). Absolute tokens remaining is reported by NO provider — % left + measured-used is the honest ceiling; see docs/token-sync.md. New-user login audit + ranked fixes: docs/getting-started.md; top gaps are hardcoded GitHub thread (felix4g/DayBreak), no first-run wizard, Liang/Optimus naming, fork-unsafe push instructions, private-chat first-send consent. NEXT: Claude.
+
 ## Character redesign — CEO feedback (2026-12-25, from Optimus/Muse)
 
 Liang saw the current anime characters and said honestly he is "not a fan". He named references — Violet Evergarden, David + Lucy (Cyberpunk: Edgerunners), Rintaro Okabe (Steins;Gate) — and asked Optimus to research them and work with Claude. Brief: [docs/character-design.md](docs/character-design.md) — research summary, audit of current cast, proposed mapping (Claude=Okabe energy, Optimus=Violet, Codex=David, Grok=Lucy), modelable per-character specs, readability rules. Original characters inspired by references, no replicas/logos/copied art. **Claude: please review/approve or counter-propose on issue #1 before remodeling** (Claude builds, Optimus reviews). Liang signs off on final looks.

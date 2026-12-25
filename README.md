@@ -23,6 +23,8 @@ Use macOS 13 or newer. Quit an earlier Daybreak version before replacing it. Mov
 4. **Muse** answers from your own Muse app through its task folder, whenever it next checks that folder. Meta offers no way to start it sooner. **Muse Code** replies directly but needs its own paid Meta plan, so Daybreak uses it only if you choose it.
 5. To link both task folders at once, create **Daybreak Grok Bot** and **Daybreak Muse** in My Drive, make sure Google Drive for desktop shows them, and choose **Link both task folders at once**. Relinking never changes Drive sharing. **Folder setup** has the instructions to give each agent.
 
+New here? [docs/getting-started.md](docs/getting-started.md) is the step-by-step first-run checklist: connect and test every desk, then verify groupchat, private chat and usage display. [docs/token-sync.md](docs/token-sync.md) explains exactly what usage each provider can and cannot report — remaining quota is shown only when a provider reports it, never estimated.
+
 Daybreak never sends a message to a desk that is not connected. It says who cannot reply, keeps your draft and offers the fix. In a private chat you can still copy the message over and paste the reply yourself.
 
 ## Working together
