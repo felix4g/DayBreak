@@ -15,6 +15,21 @@ static NSString *str(id x) {return [x isKindOfClass:[NSString class]]?x:@"";}
 static NSString *join(NSString *dir,NSString *name){return [dir stringByAppendingPathComponent:name];}
 static NSData *bytes(NSString *s){return [s dataUsingEncoding:utf8];}
 static NSString *readText(NSData *data){return data?[[NSString alloc]initWithData:data encoding:utf8]:nil;}
+static BOOL hasText(NSString *s,const char *needle){return s.length && s.UTF8String && needle && strstr(s.UTF8String,needle);}
+static NSUInteger textBytes(NSString *s){return s.UTF8String?(NSUInteger)strlen(s.UTF8String):0;}
+static NSString *textFromByte(NSString *s,NSUInteger start){
+    const char *u=s.UTF8String;NSUInteger n=textBytes(s);
+    if(!u||start>=n)return @"";
+    return [NSString stringWithUTF8String:u+start]?:@"";
+}
+static NSString *clipText(NSString *s,NSUInteger maxBytes){
+    const char *u=s.UTF8String;NSUInteger n=textBytes(s);
+    if(!u||n<=maxBytes)return s?:@"";
+    char *buf=malloc(maxBytes+1);if(!buf)return s;
+    memcpy(buf,u,maxBytes);buf[maxBytes]=0;
+    NSString *out=[NSString stringWithUTF8String:buf];free(buf);
+    return out?:s;
+}
 static NSFileManager *files(void){return [NSFileManager defaultManager];}
 static NSString *key(NSString *purpose, NSInteger n){return [NSString stringWithFormat:@"%@-%ld",purpose,(long)n];}
 static NSData *encode(id x){return [NSJSONSerialization dataWithJSONObject:x options:0 error:NULL];}
@@ -115,19 +130,21 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
         while(cli.isRunning && remaining-->0){
             usleep(100000);
             NSString *partial=readText([NSData dataWithContentsOfFile:dest]);
-            if(partial.length>seen){emitStream(n,[partial substringFromIndex:seen],NO);seen=partial.length;}
+            NSUInteger now=textBytes(partial);
+            if(now>seen){emitStream(n,textFromByte(partial,seen),NO);seen=now;}
             NSString *partialErr=readText([NSData dataWithContentsOfFile:diag]);
-            if(partialErr.length>seenErr){emitStream(n,[partialErr substringFromIndex:seenErr],YES);seenErr=partialErr.length;}
+            NSUInteger nowErr=textBytes(partialErr);
+            if(nowErr>seenErr){emitStream(n,textFromByte(partialErr,seenErr),YES);seenErr=nowErr;}
         }
         if(cli.isRunning){
             [cli terminate];*err=@"The tool took too long to reply. Check its sign-in or use an app handoff.";return nil;
         }
         [cli waitUntilExit];
         NSString *stderrText=readText([NSData dataWithContentsOfFile:diag])?:@"";
-        if(stderrText.length>seenErr)emitStream(n,[stderrText substringFromIndex:seenErr],YES);
+        if(textBytes(stderrText)>seenErr)emitStream(n,textFromByte(stderrText,seenErr),YES);
         if(cli.terminationStatus!=0){
             NSString *detail=stderrText.length?stderrText:@"Check the tool version, sign-in and quota, or paste an app reply.";
-            if(detail.length>1200)detail=[detail substringToIndex:1200];
+            detail=clipText(detail,1200);
             *err=[NSString stringWithFormat:@"%@ exited with code %d. %@",cliName(n),cli.terminationStatus,detail];
             return nil;
         }
@@ -298,10 +315,7 @@ static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
     NSString *result=length==(ssize_t)size?readText([NSData dataWithBytes:buf length:size]):nil;
     free(buf);
     if(!result||result.length>64000){*error=@"Use UTF-8 text up to 64,000 characters.";return nil;}
-    if(result.length && [result rangeOfString:@"<!-- daybreak-complete -->"].location==NSNotFound && !marked){
-        // Unmarked replies still require a stable second read, already enforced above.
-    }
-    return result.length?@{@"answer":result,@"complete":@(marked || [result containsString:@"<!-- daybreak-complete -->"])}:[NSDictionary dictionary];
+    return result.length?@{@"answer":result,@"complete":@(marked || hasText(result,"<!-- daybreak-complete -->"))}:[NSDictionary dictionary];
 }
 static void resultFor(NSInteger seat,NSDictionary *value,NSString *error,Reply reply){
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -336,8 +350,7 @@ static BOOL allowedURL(NSString *s){
             @try {
                 NSInteger code=[(NSHTTPURLResponse *)response statusCode];
                 if(err || code!=200){
-                    NSString *body=readText(data)?:@"";
-                    if(body.length>800)body=[body substringToIndex:800];
+                    NSString *body=clipText(readText(data)?:@"",800);
                     error=[NSString stringWithFormat:@"HTTP %ld. %@",(long)code,body.length?body:@"The provider did not accept this request. Check the network, API access and quota."];
                 }
                 else {

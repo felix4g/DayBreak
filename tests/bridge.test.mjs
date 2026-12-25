@@ -23,6 +23,18 @@ test("bridge contract keeps folder binding and provider usage fields", () => {
   assert.match(ui, /binding: available\[n\]\?\.binding/);
   assert.match(ui, /r\.usage \?\? null/);
 });
+test("native source stays within the CocoaAPI NSString subset", () => {
+  const api = fs.readFileSync("macos/CocoaAPI.h", "utf8");
+  for (const sel of [
+    "substringFromIndex:",
+    "substringToIndex:",
+    "rangeOfString:",
+    "containsString:",
+  ]) {
+    assert.equal(api.includes(sel), false);
+    assert.equal(native.includes(sel), false);
+  }
+});
 
 import {
   clockMode,
