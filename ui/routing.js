@@ -1,5 +1,11 @@
 // Who works next. Percentages come from each provider. An unknown limit stays
 // unknown and is never treated as a number.
+import { seats, stampFor, subTeams as teamSubs } from "./config.js";
+import {
+  classifyFailure,
+  detectExhaustion as classifiedExhaustion,
+} from "./capacity.js";
+
 const LOCAL = [0, 3];
 export function left(limit) {
   if (!limit) return null;
@@ -7,10 +13,7 @@ export function left(limit) {
   const used = (limit.windows || []).map((w) => w.used).filter(Number.isFinite);
   return used.length ? Math.max(0, 100 - Math.max(...used)) : null;
 }
-// A full window counts as spent, so no desk moves on to paid extra usage.
 export const spent = (limit) => left(limit) === 0;
-// The connected desk to continue a turn. Prefer one that is free, then the
-// most plan usage left, then a desk that does not report its limits.
 export function cover(from, { modes, limits = {}, busy = [], avoid = [], first = [] }) {
   const options = [3, 0, 1, 2].filter(
     (i) =>
@@ -33,15 +36,11 @@ export function cover(from, { modes, limits = {}, busy = [], avoid = [], first =
   });
   return options[0] ?? null;
 }
-// Building is the heaviest step. Give it to the other engineer only when both
-// limits are known and the difference is clear.
 export function builder({ modes, limits = {} }) {
   if (!LOCAL.every((i) => modes[i] === "cli")) return 3;
   const [claude, codex] = LOCAL.map((i) => left(limits[i]));
   return claude !== null && codex !== null && claude - codex >= 15 ? 0 : 3;
 }
-// Keep a limit seen during a run until a newer provider report clears it.
-// Plan usage reported in folder replies, without entries whose reset passed.
 export function planLimits(plans, now = Date.now()) {
   const next = {};
   for (const [seat, p] of Object.entries(plans || {}))
@@ -65,13 +64,68 @@ export function mergeLimits(fresh, marks, now = Date.now()) {
   }
   return next;
 }
-// A desk reports it is out with this line as its whole reply. A reply that
-// only mentions rate limits or errors is normal work.
 export const usageOut = (answer) =>
   /^[\s`*]*DAYBREAK\\?_USAGE\\?_OUT[\s`*.]*$/.test(answer || "");
-export const subTeams = [
-  ["Planner", "Reviewer"],
-  ["Scout", "Fact-checker"],
-  ["Designer", "Producer"],
-  ["Builder", "Tester"],
-];
+export const subTeams = teamSubs;
+export const subTeamNote = (seat) =>
+  "Your sub-agent team is " +
+  subTeams[seat].join(" + ") +
+  ". Where your platform supports sub-agents, delegate parallelizable parts to them and report what each did. Optional header: <!-- daybreak-report {\"workers\":[{\"name\":\"Scout\",\"status\":\"completed\",\"result\":\"...\"}]} -->";
+export function detectExhaustion(text) {
+  return classifiedExhaustion(text);
+}
+export function classifySeatFailure(input) {
+  return classifyFailure(input);
+}
+export function sameProviderModel(a, b) {
+  if (!a || !b) return false;
+  return a.provider === b.provider && a.model === b.model;
+}
+export function independentOf(author, candidateSeat, mode = "") {
+  const authorStamp = author?.provider ? author : stampFor(author?.seat ?? author);
+  const candidate = stampFor(candidateSeat, mode);
+  if (authorStamp.seat === candidate.seat) return false;
+  if (sameProviderModel(authorStamp, candidate)) return false;
+  return true;
+}
+export function reviewerFor(builderSeat, rows, state = {}, authorStamp = null) {
+  const stamp = authorStamp || stampFor(typeof builderSeat === "object" ? builderSeat.seat : builderSeat);
+  const built = typeof builderSeat === "object" ? builderSeat.seat : builderSeat;
+  const pool = [0, 3, 2, 1].filter((i) => i !== built && independentOf(stamp, i));
+  return pool[0] == null ? null : { seat: pool[0], stamp: stampFor(pool[0]) };
+}
+export function remainingLabel() {
+  return "remaining unknown";
+}
+export function failoverBadge(from, to, why) {
+  return (
+    "Failover · " +
+    seats[from].name +
+    " → " +
+    seats[to].name +
+    (why ? " · " + why : "")
+  );
+}
+export function chooseSeat(candidates, rows, state = {}) {
+  const busy = state.busy || new Set();
+  const manual = state.manual || new Set();
+  const cooling = state.cooling || new Set();
+  const out = state.out || {};
+  const ranked = candidates.filter((i) => {
+    const isOut = out instanceof Set ? out.has(i) : !!out[i];
+    return !busy.has(i) && !manual.has(i) && !cooling.has(i) && !isOut;
+  });
+  if (!ranked.length) return null;
+  const seat = ranked[0];
+  const row = rows?.[seat];
+  return {
+    seat,
+    stamp: stampFor(seat),
+    reason:
+      row?.total != null
+        ? "least measured usage today (" +
+          row.total.toLocaleString() +
+          " tokens); remaining quota unknown"
+        : "available; usage unreported, remaining quota unknown",
+  };
+}

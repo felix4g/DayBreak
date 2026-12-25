@@ -17,7 +17,15 @@ import {
   usageOut,
   planLimits,
   subTeams,
+  classifySeatFailure,
+  independentOf,
+  failoverBadge,
 } from "./routing.js";
+import { stampFor } from "./config.js";
+import { parseMentions } from "./router.js";
+import { leadSummary, activeWorkers } from "./report.js";
+import { applyFailure, applySuccess, seatCapacity } from "./capacity.js";
+import { TURN_CAP, FOLDER_POLL_MS } from "./config.js";
 import { importProject } from "./import.js";
 const initial = window.daybreakState;
 const $ = (s) => document.querySelector(s),
@@ -141,6 +149,11 @@ let ledger = Array.isArray(initial.ledger) ? initial.ledger : [];
 let checks = initial.checks || {};
 // Plan usage a folder app reported about itself. Shown until its reset time.
 let plans = initial.plans || {};
+let failoverOn = initial.failoverOn !== false;
+let health = initial.health || {};
+let workers = initial.workers || {};
+let streams = {};
+const TURN_LIMIT = TURN_CAP;
 const number = (n) => (n == null ? "—" : n.toLocaleString());
 function logReply(seat, source, mode, usage, stage, pid) {
   if (route(seat) === "cli") setTimeout(refreshLimits, 0);
@@ -235,6 +248,9 @@ function usageView(scope = "all") {
       '</div><div class="meter-grid">' +
       rows.map(card).join("") +
       "</div></section>" +
+      '<label class="row failoverToggle"><input type="checkbox" id="failoverToggle"' +
+      (failoverOn ? " checked" : "") +
+      ' /> Automatic failover and load balancing</label>' +
       '<p class="detail">Recorded replies on this Mac, including revisions and connection tests. Each desk uses its own service. Token bars compare measured replies. Plan usage left is shown only when the provider reports it. A dash means no count was supplied.</p>' +
       (entries.length
         ? "<details><summary>Recent replies</summary>" +
@@ -448,6 +464,7 @@ function statuses() {
         (probing.has(i) && route(i) !== "folder"),
     );
   });
+  office?.helpers?.(people.map((_, i) => activeWorkers(workers[i]).length));
 }
 import {
   roles,
@@ -493,6 +510,9 @@ function workspace() {
     drafts: Object.fromEntries(draftChat),
     chatOpen: !$("#teamroom").hidden,
     plans,
+    failoverOn,
+    health,
+    workers,
   };
 }
 let restoring = false,
@@ -1155,9 +1175,11 @@ async function copy(value) {
 function settleReviewer(p) {
   const built = deskOf(p.tasks[3]);
   if (p.tasks[4].answer || deskOf(p.tasks[4]) !== built) return;
+  const author = p.tasks[3].stamp || stampFor(built);
   const to =
-    cover(built, { modes: modes(), limits }) ??
-    [0, 3, 1, 2].find((i) => i !== built);
+    [cover(built, { modes: modes(), limits }), 0, 3, 1, 2].find(
+      (i) => i != null && i !== built && independentOf(author, i),
+    ) ?? [0, 3, 1, 2].find((i) => i !== built);
   handOver(p, 4, to, "The builder does not review its own work.");
 }
 function finish(p, i, value, source, usage = null, mode = "manual") {
@@ -1183,12 +1205,16 @@ function finish(p, i, value, source, usage = null, mode = "manual") {
             : "A completed task reply was received.",
       };
   }
+  const unpacked = unpackReply(value);
+  if (unpacked.report) workers[deskOf(p.tasks[i])] = unpacked.report;
   Object.assign(p.tasks[i], {
-    answer: value.trim(),
+    answer: (unpacked.answer || value).trim(),
     source,
     error: "",
     ticket: "",
     at: Date.now(),
+    stamp: stampFor(deskOf(p.tasks[i]), mode),
+    report: unpacked.report || null,
   });
   save();
   return true;
@@ -1476,7 +1502,7 @@ async function pollTests() {
     }
   }
 }
-setInterval(pollTests, 4600);
+setInterval(pollTests, FOLDER_POLL_MS);
 function how() {
   show(
     "How the office works",
@@ -1850,7 +1876,7 @@ async function checkFolders() {
     watcher = false;
   }
 }
-setInterval(checkFolders, 4600);
+setInterval(checkFolders, FOLDER_POLL_MS);
 // Each project owns its thread. A meeting is a bounded queue of actual
 // provider turns. The queue can resume after a restart, never auto-spending
 // on new turns across a restart or after changing an approved route.
@@ -1859,8 +1885,8 @@ const threadKey = () => (project && !project.demo ? project.id : "general");
 function chatRoom() {
   return (threads[threadKey()] ??= { feed: [], unread: 0, meeting: null });
 }
-function append(item, seat, body, source = "") {
-  item.feed.push({ seat, text: body, source, at: Date.now() });
+function append(item, seat, body, source = "", extra = {}) {
+  item.feed.push({ seat, text: body, source, at: Date.now(), ...extra });
   if ($("#teamroom").hidden && seat !== -1) item.unread++;
 }
 function updateTeam(p, body) {
@@ -1943,10 +1969,11 @@ function chatHint() {
       : addressed(target) + " · Replies stay visible to the team.";
   $("#workRow").hidden = !sharedFolder();
   $("#workName").textContent = sharedFolder()?.name || "";
-  $("#chatHint").textContent = (busy ? "Draft for later. " : "") + text;
+  $("#chatHint").textContent =
+    (busy ? "You can still send. " : "") + text + " · Turn cap " + TURN_LIMIT + ".";
   const btn = $("[data-action=sendChat]");
-  btn.disabled = busy || !target;
-  btn.title = busy ? "Finish this round to send" : "Review message (⌘ Return)";
+  btn.disabled = !target;
+  btn.title = "Review message (⌘ Return)";
   $all("#chatPeople button").forEach((b, i) =>
     b.setAttribute(
       "aria-pressed",
@@ -1987,7 +2014,7 @@ $("#say").addEventListener("input", () => {
 $("#say").addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
     e.preventDefault();
-    if (!chatRoom().meeting) reviewChat();
+    reviewChat();
   }
 });
 $("#audience").addEventListener("change", chatHint);
@@ -2206,16 +2233,13 @@ function renderChat() {
 }
 function reviewChat(resume = false) {
   const m = chatRoom().meeting;
-  if (
-    samplePlaying ||
-    automation ||
-    running.size ||
-    probing.size ||
-    (!project?.demo && project?.tasks.some((t) => t.ticket))
-  )
+  if (samplePlaying || automation || probing.size)
     return tell("Wait for active work or pause the project first.");
   if (!resume && !$("#say").value.trim()) return $("#say").focus();
-  if (!resume && m) return;
+  if (!resume && m) {
+    beginChat(false, true);
+    return;
+  }
   const target = resume ? m.target : chatTarget();
   if (!target) return tell("Check the names at the start of your message.");
   const seats = resume ? m.seats.slice(m.index) : seatsFor(target);
@@ -2255,12 +2279,35 @@ function reviewChat(resume = false) {
       ),
   );
 }
-function beginChat(resume) {
+function beginChat(resume, interrupt = false) {
   const room = chatRoom();
   if (!resume) {
     const target = chatTarget(),
       topic = $("#say").value.trim();
-    if (room.meeting || !topic || !target) return;
+    if (!topic || !target) return;
+    if (room.meeting && interrupt) {
+      append(
+        room,
+        -1,
+        topic,
+        target === "team" ? "All four desks" : "To " + addressed(target),
+      );
+      const extra = target === "team" ? [0, 1, 2, 3] : seatsFor(target);
+      for (const seat of extra)
+        if (
+          room.meeting.seats.length < TURN_LIMIT &&
+          !room.meeting.seats.slice(room.meeting.index).includes(seat)
+        )
+          room.meeting.seats.push(seat);
+      $("#say").value = "";
+      draftChat.delete(threadKey());
+      $("#audience").value = "team";
+      autoMeeting = { room, connections: people.map((_, i) => identity(i)) };
+      close();
+      advanceChat();
+      return;
+    }
+    if (room.meeting) return;
     room.meeting = {
       target,
       topic,
@@ -2302,8 +2349,25 @@ function acceptChat(room, m, answer, mode, usage) {
         : mode === "folder"
           ? "Folder reply"
           : modeLabel(i);
-  if (passed(answer)) append(room, -2, roles[i] + " had nothing to add.");
-  else append(room, i, answer.trim(), source);
+  const unpacked = unpackReply(answer);
+  if (unpacked.report) workers[i] = unpacked.report;
+  health[i] = applySuccess(health[i]);
+  if (passed(unpacked.answer || answer))
+    append(room, -2, roles[i] + " had nothing to add.");
+  else
+    append(room, i, leadSummary(unpacked.answer || answer, unpacked.report), source, {
+      stamp: stampFor(i, mode),
+      report: unpacked.report,
+    });
+  const mentions = parseMentions(unpacked.answer || answer);
+  if (Array.isArray(mentions))
+    for (const seat of mentions)
+      if (
+        seat !== i &&
+        m.seats.length < TURN_LIMIT &&
+        !m.seats.slice(m.index + 1).includes(seat)
+      )
+        m.seats.push(seat);
   logReply(i, source, mode, usage, "Team chat", threadKey());
   if (mode !== "manual" && currentCheck(i)?.state !== "waiting")
     checks[i] = {
@@ -2331,6 +2395,7 @@ function acceptChat(room, m, answer, mode, usage) {
   return true;
 }
 function coverTurn(room, m, reason, to) {
+  if (!failoverOn && to == null) return false;
   const from = who(m);
   to ??= cover(from, { modes: modes(), limits });
   if (to === null) return false;
@@ -2340,7 +2405,12 @@ function coverTurn(room, m, reason, to) {
   append(
     room,
     -2,
-    roles[to] + " takes over this turn from " + roles[from] + ". " + reason,
+    "Failover · " +
+      roles[to] +
+      " takes over this turn from " +
+      roles[from] +
+      ". " +
+      reason,
   );
   return true;
 }
@@ -2407,8 +2477,15 @@ async function advanceChat() {
       throw Error("No usable reply.");
   } catch (e) {
     // The next pass hands the turn to a desk that has usage left.
-    if (limited(e)) markSpent(seat);
-    else {
+    const classified = classifySeatFailure({ message: e.message || String(e) });
+    health[seat] = applyFailure(health[seat], classified);
+    if (limited(e) || classified.kind === "exhausted") markSpent(seat);
+    else if (classified.kind === "rate-limit" && failoverOn) {
+      if (!coverTurn(room, m, roles[seat] + " is cooling down.")) {
+        m.error = e.message || "Check this connection.";
+        autoMeeting = null;
+      }
+    } else {
       m.error = e.message || "Check this connection.";
       autoMeeting = null;
     }
@@ -2460,7 +2537,7 @@ async function collectChat() {
     checkingReply = false;
   }
 }
-setInterval(collectChat, 4600);
+setInterval(collectChat, FOLDER_POLL_MS);
 function manualChat() {
   const room = chatRoom(),
     m = room.meeting,
@@ -2965,6 +3042,19 @@ window.addEventListener("beforeunload", (e) => {
   if (running.size) {
     e.preventDefault();
     e.returnValue = true;
+  }
+});
+window.daybreakOnStream = (event) => {
+  if (!event || event.seat == null) return;
+  streams[Number(event.seat)] = (
+    (streams[Number(event.seat)] || "") + (event.chunk || "")
+  ).slice(-4000);
+  if (!$("#teamroom").hidden) renderChat();
+};
+document.addEventListener("change", (e) => {
+  if (e.target.id === "failoverToggle") {
+    failoverOn = e.target.checked;
+    persist();
   }
 });
 window.daybreakMenu = (choice) => {

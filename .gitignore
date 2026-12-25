@@ -15,5 +15,7 @@ Recovery/
 *.daybreak
 *.reply.*
 *.task.*
+*.reply.done
+team.md
 *.private.*
 .claude/settings.local.json

@@ -3,6 +3,9 @@ window.daybreakPost=async(action,params={})=>{
     if(!bridge)throw Error('Open the Daybreak app on your Mac.');
     return await bridge.postMessage({action,params});
 };
+window.daybreakStream=(event)=>{
+    if(typeof window.daybreakOnStream==="function") window.daybreakOnStream(event);
+};
 if(!globalThis.crypto?.randomUUID){
     function newID(){let a=crypto.getRandomValues(new Uint8Array(16));a[6]=a[6]&15|64;a[8]=a[8]&63|128;
       return Array.from(a,(n,i)=>([4,6,8,10].includes(i)?'-':'')+n.toString(16).padStart(2,'0')).join('')}

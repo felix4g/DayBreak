@@ -1444,5 +1444,21 @@ export function studio(container, labels, choose) {
       chars[n].active = a;
       if (a && chars[n].trip) chars[n].recalled = true;
     },
+    helpers(counts) {
+      desks.forEach((d, n) => {
+        let hold = d.getObjectByName("helpers");
+        if (!hold) {
+          hold = group(d, 1.15, 0.12, 0.85);
+          hold.name = "helpers";
+        }
+        const want = Math.max(0, Math.min(3, counts?.[n] || 0));
+        while (hold.children.length > want) hold.remove(hold.children[0]);
+        while (hold.children.length < want) {
+          const fig = group(hold, hold.children.length * 0.28, 0, 0);
+          box(fig, 0, 0.22, 0, 0.18, 0.28, 0.16, tints[n], 0.04);
+          ball(fig, 0, 0.42, 0, 0.09, 0.09, 0.09, tints[n]);
+        }
+      });
+    },
   };
 }

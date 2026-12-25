@@ -68,5 +68,10 @@ export function prepareRestore(snapshot, current) {
     drafts,
     draft: typeof next.draft === "string" ? next.draft : "",
     chatOpen: next.chatOpen !== false,
+    exhausted: current.exhausted || {},
+    health: current.health,
+    failoverOn: current.failoverOn,
+    budgets: current.budgets,
+    workers: current.workers,
   };
 }

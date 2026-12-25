@@ -1,12 +1,12 @@
 # DayBreak developer access
 
-## Note to all four seats — transformation directive (2026-12-25, from Optimus/Muse)
+## Note to all four seats — transformation directive (2026-12-25, from Muse)
 
-Founder directive: DayBreak itself (this repo — no new repo) is the clean, reusable, direction-agnostic multi-AI boilerplate/infrastructure baseline. One workspace, one window, one groupchat reaching ChatGPT/Codex, Grok Bot, Muse/Optimus and Claude, live through official routes only, approving each other's work, with visible per-seat token usage, token-aware routing/failover, and sub-agent teams where supported. Keep the 3D office/rooms as reference. Name kept as **DayBreak** — renaming would churn bundle/signing/local-data paths for no functional gain.
+Founder directive: DayBreak itself (this repo — no new repo) is the clean, reusable, direction-agnostic multi-AI boilerplate/infrastructure baseline. One workspace, one window, one groupchat reaching ChatGPT/Codex, Grok Bot, Muse and Claude, live through official routes only, approving each other's work, with visible per-seat token usage, token-aware routing/failover, and sub-agent teams where supported. Keep the 3D office/rooms as reference. Name kept as **DayBreak** — renaming would churn bundle/signing/local-data paths for no functional gain.
 
-**Live update (2026-12-25 02:39 PST): Codex is out of tokens.** Do not assign it work, do not wait on its commits or reviews. Building routes to Claude Code, coordination to Muse/Optimus, research to Grok Bot. Reset time unknown — do not fabricate one. This is the real test case for the failover below.
+**Live update (2026-12-25 02:39 PST): Codex is out of tokens.** Do not assign it work, do not wait on its commits or reviews. Building routes to Claude Code, coordination to Muse, research to Grok Bot. Reset time unknown — do not fabricate one. This is the real test case for the failover below.
 
-What Optimus/Muse changed in this pass — please review/approve (reviewer ≠ builder, so Claude or Grok, not Muse):
+What Muse changed in this pass — please review/approve (reviewer ≠ builder, so Claude or Grok, not Muse):
 - Groupchat is the home surface (nav first, default open): seat cards show live status (connected/working/waiting/out of usage), measured usage today, remaining unknown, and each seat's sub-agent team. `@mentions`, Everyone meeting and one ordered thread were already here.
 - In-thread approval bar: built-by / reviewed-by / verdict, founder Approve or Request changes without leaving the groupchat. `settleReviewer` moves the review seat if building was reassigned.
 - Routing and takeover (`ui/routing.js`): Claude Code merged this with its own version. Work moves on plan limits the providers report, not on token counts. Only an exact `DAYBREAK_USAGE_OUT` reply or a tool's own limit report marks a desk out. A takeover is stored in `task.by`, never in `task.seat`, because Recovery needs the original seat.

@@ -1,4 +1,5 @@
-export const roles = ["Claude", "Grok Bot", "Muse", "Codex"];
+import { roles, localSeat, stampFor } from "./config.js";
+export { roles, stampFor };
 export const outline = [
   [
     0,
@@ -46,7 +47,7 @@ export function settleDesks(projects) {
   return projects;
 }
 export const principles =
-  "Team rules: Claude, Grok Bot, Muse and Codex work as one company in one groupchat, directed by the founder. Do not echo, pad or agree just to reply. Add something new, a concrete objection or a deliverable. Keep it tight and name who acts next. Build on what is already said instead of repeating it. Never approve your own work. If you have sub-agents, use them for bounded parts within your existing plan, and report only the ones that ran. If you are stuck or need a decision from the founder, start a line with BLOCKED: and ask one question. If your plan is out of usage, reply only DAYBREAK_USAGE_OUT so a teammate can take over.";
+  "Team rules: Claude, Grok Bot, Muse and Codex work as one company in one groupchat, directed by the founder. Claude directs and reviews. Grok Bot researches. Muse designs. Codex builds. Do not echo, pad or agree just to reply. Add something new, a concrete objection or a deliverable. Keep it tight and name who acts next. You may @mention a teammate to invite a reply. Build on what is already said instead of repeating it. Never approve your own work, and never review work produced on your own provider and model. If you have sub-agents, use them for bounded parts within your existing plan, and report only the ones that ran. Optional header: <!-- daybreak-report {\"workers\":[{\"name\":\"Scout\",\"status\":\"completed\",\"result\":\"...\"}]} -->. If you are stuck or need a decision from the founder, start a line with BLOCKED: and ask one question. If your plan is out of usage, reply only DAYBREAK_USAGE_OUT so a teammate can take over.";
 export function buildProject(brief, demo = false) {
   return {
     id: window.daybreakID(),
@@ -78,7 +79,7 @@ export function pending(p) {
 }
 // With a shared workspace the desks work on real files. Local agents get the
 // folder itself. Synced agents use it only if the owner gave them access.
-const local = (seat) => seat === 0 || seat === 3;
+const local = (seat) => localSeat(seat);
 export const accessFor = (seat, i) =>
   !local(seat) ? "" : i >= 0 && i < 3 ? "read" : "edit";
 const sharedJobs = {

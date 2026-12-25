@@ -21,7 +21,9 @@ let useFolders = false,
   requests = [],
   plan = {},
   full = [],
-  say4 = null;
+  say4 = null,
+  holdSeat = -1,
+  releaseHold = null;
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -82,6 +84,10 @@ const calls = async ({ action, params }) => {
       if (full.includes(params.seat))
         throw new Error("Limit reached. No plan usage left.");
       prompts.push(params.prompt);
+      if (params.seat === holdSeat)
+        await new Promise((res) => {
+          releaseHold = res;
+        });
       if (params.mode === "folder") {
         assert.equal(params.binding, "folder" + params.seat);
         return { ticket: "ticket" + params.seat };
@@ -121,7 +127,7 @@ function run() {
     beforeParse(w) {
       w.pollers = [];
       w.setInterval = (fn, ms) => {
-        if (ms === 4600) w.pollers.push(fn);
+        if (ms === 1400) w.pollers.push(fn);
       };
       w.webkit = { messageHandlers: { daybreak: { postMessage: calls } } };
       w.HTMLDialogElement.prototype.showModal = function () {
@@ -594,6 +600,31 @@ const wake = async () => {
   assert(cache.threads.general.meeting.error.includes("Muse needs your answer"));
   assert(requests[0].prompt.includes("Do not echo, pad or agree"));
   console.log("PASS: desks pass, stay concise and pause when blocked");
+  app.window.close();
+  cache = {};
+  testReply = true;
+  useFolders = false;
+  orders = [];
+  app = run();
+  await wake();
+  holdSeat = 1;
+  click("chat");
+  qs("#say").value = "@Grok research this";
+  click("sendChat");
+  click("confirmChat");
+  await wake();
+  qs("#say").value = "Founder follow-up while seats work";
+  qs("#say").dispatchEvent(new app.window.Event("input"));
+  click("sendChat");
+  await wake();
+  assert(qs("#messages").textContent.includes("Founder follow-up while seats work"));
+  holdSeat = -1;
+  if (releaseHold) releaseHold();
+  await wake();
+  click("usage");
+  assert(qs("#failoverToggle"));
+  click("close");
+  console.log("PASS: founder can write mid-round and failover stays toggleable");
   app.window.close();
 })().catch((e) => {
   console.error(e);

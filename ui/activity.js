@@ -1,3 +1,4 @@
+import { unpackHeaders } from "./report.js";
 // A Daybreak request can contain several provider turns. Cached input is
 // already part of the Codex total but reported separately by Claude Code.
 const valid = (x) => Number.isSafeInteger(x) && x >= 0;
@@ -64,19 +65,17 @@ function planUsage({ plan_used_percent: used, plan_resets_at: reset } = {}) {
 export function unpackReply(answer) {
   // A sync client may attach real usage from a provider response. Never
   // ask a model to guess or estimate these values from character lengths.
-  const split = answer.match(/^<!-- daybreak-usage (.{1,512}) -->\r?\n/);
-  if (split) {
-    try {
-      const usage = JSON.parse(split[1]);
-      const tokens = countTokens(-1, "folder", usage),
-        plan = planUsage(usage);
-      if (tokens || plan)
-        return {
-          answer: answer.slice(split[0].length),
-          usage: tokens ? usage : null,
-          ...(plan && { plan }),
-        };
-    } catch {}
-  }
-  return { answer, usage: null };
+  const unpacked = unpackHeaders(answer);
+  const tokens =
+    unpacked.usage && countTokens(-1, "folder", unpacked.usage)
+      ? unpacked.usage
+      : null;
+  const plan = unpacked.usage ? planUsage(unpacked.usage) : null;
+  return {
+    answer: unpacked.answer,
+    usage: tokens,
+    report: unpacked.report,
+    complete: unpacked.complete,
+    ...(plan && { plan }),
+  };
 }
