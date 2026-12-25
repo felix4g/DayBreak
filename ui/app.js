@@ -2826,10 +2826,19 @@ function speakNow(reviewed) {
         ? [m.asks]
         : Array.from(new Set(seatsFor(target))),
     );
-  if (m && wanted) {
-    const terms = consent(wanted, m.work);
-    if (needsReview(wanted, m.work, m) && !terms.every((t) => reviewed?.includes(t)))
-      return shareSheet(wanted, topic, m.work, "Send now", "now");
+  // After a restart or a pause, your message also continues the round, so the
+  // desks still to speak are checked with it.
+  const paused = m && !approved.has(room);
+  if (paused && m.work) m.work = sharedFolder()?.id || "";
+  if (m && (wanted || paused)) {
+    const rest = paused ? queued(m).map((t) => t.seat).filter(connected) : [],
+      next = Array.from(new Set([...(wanted || []), ...rest])),
+      terms = consent(next, m.work);
+    if (
+      needsReview(next, m.work, m) &&
+      !terms.every((t) => reviewed?.includes(t))
+    )
+      return shareSheet(next, topic, m.work, "Send now", "now");
     for (const t of terms) agreed.add(t);
   }
   if (modal.open) close();
@@ -2842,10 +2851,8 @@ function speakNow(reviewed) {
     chatChanged();
     return tell("Shared. Each desk reads it at its next step.");
   }
-  // Answering a blocked desk also restarts the round.
-  const asked = m.asks !== undefined;
   interrupt(m, wanted);
-  if ((asked || live(m).length === 0) && !approved.has(room)) approve(room);
+  if (paused) approve(room);
   chatChanged();
   advanceChat(room);
 }

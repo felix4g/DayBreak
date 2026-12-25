@@ -978,11 +978,17 @@ const wake = async () => {
   app = run();
   await wake();
   assert(shown().includes("What do we ship first?"));
+  // A message after reopening starts the round again by itself.
+  say4 = { 0: "Claude again.", 3: "Codex: sound added." };
+  requests.length = 0;
+  await say("@Claude which timer?");
+  assert(!qs("#modal").open);
+  for (let n = 0; n < 4; n++) await wake();
+  assert(promptsFor(0).length, "a follow-up never waits for Continue");
+  assert(promptsFor(0)[0].includes("which timer?"));
   collected = ({ seat }) => ({
     answer: seat === 1 ? "Grok: people want it. @Codex add sound." : "Muse: call it Sunny.",
   });
-  click("resumeChat");
-  confirm();
   for (let n = 0; n < 8; n++) {
     await nextPoll();
     await wake();
