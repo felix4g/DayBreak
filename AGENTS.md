@@ -1,5 +1,7 @@
 # DayBreak development
 
+The owner authorizes Claude Code and Grok Bot to edit the entire DayBreak app, including the frontend, native backend, tests and build scripts. Both can build, test, commit and publish requested changes to this repository with their own authenticated access. Coordinate via the latest main branch. This instruction does not provision credentials or authorize access to unrelated repositories.
+
 The owner wants each completed app change backed up to the public source repository at https://github.com/felix4g/DayBreak after it is tested.
 
 - Read README.md and inspect the working tree before editing. Keep the macOS app usable offline. Preserve the owner's local data and sign-ins.
