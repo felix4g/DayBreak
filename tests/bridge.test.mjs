@@ -294,3 +294,26 @@ test("sub-agent teams exist under every seat and packets follow reassignment", (
   assert.match(text, /DAYBREAK_USAGE_OUT/);
   assert.match(text, /Never approve your own work/);
 });
+
+test("restore accepts reassigned task seats after failover", () => {
+  const snap = {
+    projects: [
+      {
+        id: "p2",
+        brief: "Game",
+        tasks: outline.map(([seat], i) => ({
+          seat: i === 3 ? 0 : i === 4 ? 3 : seat, // Claude built, Codex reviews
+          answer: "",
+        })),
+      },
+    ],
+    current: "p2",
+    threads: {},
+    drafts: {},
+  };
+  const plans = { 1: { used: 2, at: 1 } };
+  const result = prepareRestore(snap, { ledger: [], checks: {}, plans });
+  // Unfinished steps return to their own desk and are routed again.
+  assert.deepEqual(result.projects[0].tasks.map(deskOf), [0, 1, 2, 3, 0]);
+  assert.deepEqual(result.plans, plans);
+});
