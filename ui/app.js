@@ -1970,7 +1970,7 @@ function chatHint() {
       : busy
         ? addressed(target) + " joins this round."
         : addressed(target) + " · Replies stay visible to the team.";
-  $("#workRow").hidden = !sharedFolder();
+  $("#workRow").hidden = busy || !sharedFolder();
   $("#workName").textContent = sharedFolder()?.name || "";
   $("#chatHint").textContent = text;
   const btn = $("[data-action=sendChat]");
