@@ -26,6 +26,7 @@ export function prepareRestore(snapshot, current) {
       if (t.ticket)
         t.error =
           "Restored from a copy. The old request was detached. Review before sending again.";
+      if (!t.answer || ![0, 1, 2, 3].includes(t.by)) delete t.by;
       for (const k of ["ticket", "binding", "folder", "sentAt", "syncError"])
         delete t[k];
     });

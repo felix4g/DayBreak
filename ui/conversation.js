@@ -1,4 +1,4 @@
-import { roles, workspaceRules } from "./team.js";
+import { roles, workspaceRules, delegation } from "./team.js";
 const jobs = [
   "Director and reviewer",
   "Research analyst",
@@ -37,6 +37,7 @@ export function transcript(feed) {
 }
 export function agenda(project, feed, meeting, workspace = "") {
   const seat = meeting.seats[meeting.index];
+  const from = meeting.covers?.[meeting.index];
   const summary =
     meeting.target === "team" && meeting.index === meeting.seats.length - 1;
   const task = summary
@@ -57,12 +58,16 @@ export function agenda(project, feed, meeting, workspace = "") {
     "Daybreak team meeting. You are " +
       roles[seat] +
       ", the " +
-      jobs[seat] +
+      jobs[from ?? seat] +
       ". " +
+      (from === undefined
+        ? ""
+        : "You are taking this turn over from " + roles[from] + ". ") +
       task,
     "Claude directs and reviews. Grok Bot researches. Muse designs. Codex builds. Speak only as yourself. " +
       (workspace
-        ? "Do your part of the work now, then report what you did, the files involved and what is left, in under 250 words. "
+        ? "Do your part of the work now, then report what you did, the files involved and what is left, in under 250 words. " +
+          (delegation(seat) ? delegation(seat) + " " : "")
         : "Keep your reply under 130 words. ") +
       "Contributions are shared with the team on their next turn. Make no claim of unverified actions.",
     workspace

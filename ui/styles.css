@@ -1394,3 +1394,19 @@ body:has(dialog[open]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.limits {
+  display: block;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.meter .limits b {
+  font-size: 12px;
+}
+#chatPeople small {
+  font-size: 11px;
+}
+#chatPeople small.spent,
+.limits strong {
+  color: #b3372f;
+}

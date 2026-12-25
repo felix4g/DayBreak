@@ -17,7 +17,7 @@ test("Claude plans and reviews, Grok and Muse work concurrently, Codex builds", 
   );
 });
 test("bridge contract keeps folder binding and provider usage fields", () => {
-  assert.match(native, /@"--output-format",@"json"/);
+  assert.match(native, /@"--output-format",@"stream-json"/);
   assert.match(native, /@"exec",@"--json"/);
   assert.match(native, /@"turn.completed"/);
   assert.match(ui, /binding: available\[n\]\?\.binding/);
@@ -213,4 +213,27 @@ test("restoring an old workspace cannot replay jobs, roll back usage or resume a
   assert(result.projects[0].tasks.every((t) => !t.ticket && !t.binding));
   assert.equal(old.projects[0].tasks[0].ticket, "old");
   assert.throws(() => prepareRestore({ projects: [{ id: "bad" }] }, now));
+});
+
+import { left, spent, cover, builder, mergeLimits } from "../ui/routing.js";
+const uses = (...n) => ({ limited: false, windows: n.map((used) => ({ used })) });
+test("takeover uses reported limits, prefers free desks and never guesses", () => {
+  const modes = ["cli", "folder", "manual", "cli"];
+  assert.equal(left(undefined), null);
+  assert.equal(left(uses(15, 40)), 60);
+  assert(spent({ limited: true, windows: [] }) && spent(uses(100)));
+  assert(!spent(undefined));
+  assert.equal(cover(0, { modes, limits: { 3: uses(20) } }), 3);
+  assert.equal(cover(0, { modes, limits: { 3: uses(100) } }), 1);
+  assert.equal(cover(0, { modes, limits: { 3: uses(20) }, busy: [3] }), 1);
+  assert.equal(cover(0, { modes, limits: {}, avoid: [1, 3] }), null);
+  assert.equal(builder({ modes, limits: { 0: uses(10), 3: uses(70) } }), 0);
+  assert.equal(builder({ modes, limits: { 0: uses(10), 3: uses(20) } }), 3);
+  assert.equal(builder({ modes, limits: { 0: uses(10) } }), 3);
+});
+test("a limit seen in a run holds until a newer report clears it", () => {
+  const marks = { 3: { at: 5000, until: 90000 } };
+  assert(mergeLimits({ 3: { at: 4, ...uses(20) } }, marks, 6000)[3].limited);
+  assert(!mergeLimits({ 3: { at: 6, ...uses(20) } }, marks, 7000)[3].limited);
+  assert.deepEqual(marks, {});
 });

@@ -1,6 +1,7 @@
 import { prepareRestore } from "./recovery.js";
 import { recipients, seatsFor, agenda, transcript } from "./conversation.js";
 import { clockMode, countTokens, summarize, unpackReply } from "./activity.js";
+import { left, spent, cover, builder, mergeLimits } from "./routing.js";
 import { importProject } from "./import.js";
 const initial = window.daybreakState;
 const $ = (s) => document.querySelector(s),
@@ -124,6 +125,7 @@ let ledger = Array.isArray(initial.ledger) ? initial.ledger : [];
 let checks = initial.checks || {};
 const number = (n) => (n == null ? "—" : n.toLocaleString());
 function logReply(seat, source, mode, usage, stage, pid) {
+  if (route(seat) === "cli") setTimeout(refreshLimits, 0);
   ledger.push({
     seat,
     stage,
@@ -178,7 +180,9 @@ function usageView(scope = "all") {
       number(r.input) +
       "</small><small>Output &nbsp;" +
       number(r.output) +
-      "</small></div></article>"
+      "</small></div>" +
+      limitRows(i) +
+      "</article>"
     );
   };
   show(
@@ -194,7 +198,7 @@ function usageView(scope = "all") {
       '</div><div class="meter-grid">' +
       rows.map(card).join("") +
       "</div></section>" +
-      '<p class="detail">Recorded replies on this Mac, including revisions and connection tests. Each desk uses its own service. The bars compare measured tokens, not account balances. A dash means no count was supplied.</p>' +
+      '<p class="detail">Recorded replies on this Mac, including revisions and connection tests. Each desk uses its own service. Token bars compare measured replies. Plan usage left is shown only when the provider reports it. A dash means no count was supplied.</p>' +
       (entries.length
         ? "<details><summary>Recent replies</summary>" +
           entries
@@ -415,6 +419,7 @@ import {
   redo,
   packet,
   accessFor,
+  deskOf,
   exportText,
   sampleBrief,
   sample,
@@ -472,11 +477,11 @@ function tag(text, cl = "") {
 function stateOf(i) {
   let p = project;
   if (p.approved) return ["Done", "ok"];
-  if (p.demo && samplePlaying && pending(p).some((k) => p.tasks[k].seat === i))
+  if (p.demo && samplePlaying && pending(p).some((k) => deskOf(p.tasks[k]) === i))
     return ["Demo", "busy"];
   for (let j of pending(p)) {
     let t = p.tasks[j];
-    if (t.seat !== i) continue;
+    if (deskOf(t) !== i) continue;
     if (running.has(p.id + j)) return ["Working", "busy"];
     if (t.error) return ["Check", "warn"];
     if (t.ticket) return ["Sent to folder", "now"];
@@ -485,7 +490,7 @@ function stateOf(i) {
       "now",
     ];
   }
-  if (p.tasks.some((t) => t.seat === i && t.answer)) return ["Done", "ok"];
+  if (p.tasks.some((t) => deskOf(t) === i && t.answer)) return ["Done", "ok"];
   return ["Queued", ""];
 }
 function label(p) {
@@ -519,7 +524,7 @@ function stepbutton(p, i) {
             : open
               ? p.demo
                 ? "Demo in progress"
-                : modeLabel(t.seat)
+                : modeLabel(deskOf(t))
               : "Queued";
   return (
     '<button class="task ' +
@@ -527,11 +532,11 @@ function stepbutton(p, i) {
     '" data-action="task" data-v="' +
     i +
     '">' +
-    portrait(t.seat) +
+    portrait(deskOf(t)) +
     '<div class="grow"><strong>' +
     t.name +
     "</strong><small>" +
-    esc(roles[t.seat] + " · " + s) +
+    esc(roles[deskOf(t)] + " · " + s) +
     "</small></div>" +
     icon(
       t.answer
@@ -574,7 +579,7 @@ function workpanel() {
               !automation &&
               open.some(
                 (i) =>
-                  route(p.tasks[i].seat) !== "manual" && !p.tasks[i].ticket,
+                  route(deskOf(p.tasks[i])) !== "manual" && !p.tasks[i].ticket,
               )
             ? btn("run", "Run team", "primary", "", "play")
             : automation
@@ -594,7 +599,7 @@ function workpanel() {
 function profile(i) {
   let p = project,
     steps = p
-      ? p.tasks.map((t, k) => (t.seat === i ? stepbutton(p, k) : "")).join("")
+      ? p.tasks.map((t, k) => (deskOf(t) === i ? stepbutton(p, k) : "")).join("")
       : "";
   show(
     roles[i],
@@ -882,6 +887,7 @@ function listRoutes() {
         n +
         "</strong><small>" +
         esc(modeLabel(i)) +
+        (leftText(i) ? " · " + leftText(i) : "") +
         "</small></div>" +
         tag(
           route(i) === "manual"
@@ -902,6 +908,7 @@ function reviewRoutes() {
     "Run team",
     listRoutes() +
       '<p class="detail">Continue automatically through the enabled desks. Each receives the brief, recent project chat and relevant earlier replies. App handoffs pause for your input. The review always comes back to you for approval.</p><div class="note">These requests can use plan limits or paid API credits. Keep this window open. Folder tasks write plain text to your selected folders.</div>' +
+      takeoverNote +
       (sharedFolder() ? '<div class="note">' + workspaceNote() + "</div>" : "") +
       btn("confirmRun", "Start handoffs", "primary", "", "play"),
   );
@@ -918,7 +925,7 @@ function editRevision(i) {
               '" ' +
               (i === k ? "selected" : "") +
               ">" +
-              roles[t.seat] +
+              roles[deskOf(t)] +
               " — " +
               t.name +
               "</option>"
@@ -932,7 +939,7 @@ function editRevision(i) {
 function task(i) {
   let p = project,
     t = p.tasks[i],
-    n = t.seat,
+    n = deskOf(t),
     name = roles[n],
     can = ready(p, i),
     busy = running.has(p.id + i);
@@ -1033,6 +1040,21 @@ function task(i) {
           ? "With the app installed, this can prefill the primary Bot’s empty message box. Review before sending."
           : "This assignment is too long to prefill. Paste it into your research Bot.") +
         "</small>";
+    const to = cover(n, {
+      modes: modes(),
+      limits,
+      busy: busyDesks(p, i),
+      avoid: i === 4 ? [deskOf(p.tasks[3])] : [],
+    });
+    if (to !== null)
+      html +=
+        '<button class="secondary tiny" data-action="coverTask" data-v="' +
+        to +
+        '" data-step="' +
+        i +
+        '">Hand this step to ' +
+        roles[to] +
+        "</button>";
     html +=
       "<label>" +
       name +
@@ -1074,13 +1096,13 @@ function finish(p, i, value, source, usage = null, mode = "manual") {
   if (!value.trim() || !ready(p, i) || p !== project) return false;
   updateTeam(
     p,
-    roles[p.tasks[i].seat] +
+    roles[deskOf(p.tasks[i])] +
       " completed " +
       p.tasks[i].name.toLowerCase() +
       ".",
   );
   if (!p.demo) {
-    const seat = p.tasks[i].seat;
+    const seat = deskOf(p.tasks[i]);
     logReply(seat, source, mode, usage, p.tasks[i].name, p.id);
     if (mode !== "manual" && currentCheck(seat)?.state !== "waiting")
       checks[seat] = {
@@ -1414,10 +1436,88 @@ function how() {
 async function post(path, params = {}) {
   return await window.daybreakPost(path, params);
 }
+let limits = {};
+const marks = {};
+const modes = () => people.map((_, i) => route(i));
+const limited = (e) => /^Limit reached/.test(e?.message || String(e));
+async function refreshLimits() {
+  let fresh = {};
+  try {
+    fresh = (await post("capacity")) || {};
+  } catch {}
+  const before = JSON.stringify(limits);
+  limits = mergeLimits(fresh, marks);
+  if (JSON.stringify(limits) === before) return;
+  paint();
+  if (modal.open && $("#usage")) usageView($("#usage").dataset.scope);
+}
+function markSpent(i) {
+  const until = Number(limits[i]?.resetsAt) * 1000;
+  marks[i] = {
+    at: Date.now(),
+    until: until > Date.now() ? until : Date.now() + 3600000,
+  };
+  limits = mergeLimits(limits, marks);
+}
+setInterval(refreshLimits, 300000);
+const leftText = (i) =>
+  spent(limits[i])
+    ? "Out of usage"
+    : left(limits[i]) === null
+      ? ""
+      : left(limits[i]) + "% left";
+const resetText = (at) =>
+  at
+    ? " · resets " +
+      new Date(at * 1000).toLocaleString([], {
+        weekday: "short",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "";
+function limitRows(i) {
+  const l = limits[i];
+  if (!l || (!l.limited && !l.windows.length))
+    return (
+      '<small class="limits">' +
+      (i === 0
+        ? "Plan usage left appears after Claude’s next reply."
+        : i === 3
+          ? "Plan usage left is not available. Check the Codex sign-in."
+          : "This app does not report plan usage left.") +
+      "</small>"
+    );
+  return (
+    '<div class="limits">' +
+    (l.limited
+      ? "<strong>Out of usage" + esc(resetText(l.resetsAt)) + "</strong>"
+      : "") +
+    l.windows
+      .map((w) => {
+        const rest = Math.max(0, 100 - w.used);
+        return (
+          '<div class="between"><small>' +
+          esc(w.name + resetText(w.resetsAt)) +
+          "</small><small><b>" +
+          rest +
+          '% left</b></small></div><div class="track"><div style="background:' +
+          (rest < 15 ? "#d9534f" : people[i][2]) +
+          ";width:" +
+          rest +
+          '%"></div></div>'
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+const takeoverNote =
+  '<p class="detail">If a desk runs out of plan usage, the connected desk with the most left takes over its turn. The chat shows every takeover. A finished build is always checked by a different desk.</p>';
 async function detect() {
   try {
     available = await post("status");
     paint();
+    refreshLimits();
     if (modal.open && modal.querySelector("h1")?.textContent === "Connections")
       connect();
   } catch (e) {
@@ -1479,13 +1579,78 @@ function repaintAfter(i) {
   else if (workingDialog === i) task(i);
   else if (modal.querySelector("h1")?.textContent === "Project board") board();
 }
+// Desks at work in this project now, including folder requests in flight.
+const busyDesks = (p, except) =>
+  p.tasks
+    .filter((t, k) => k !== except && (running.has(p.id + k) || t.ticket))
+    .map(deskOf);
+function handOver(p, i, to, reason) {
+  const t = p.tasks[i],
+    from = deskOf(t);
+  t.by = to;
+  t.ticket = "";
+  t.error = "";
+  updateTeam(
+    p,
+    roles[to] +
+      " takes over " +
+      t.name.toLowerCase() +
+      " from " +
+      roles[from] +
+      ". " +
+      reason,
+  );
+  save();
+}
+// Settle who does a step before it starts. The reviewer never built it.
+function chooseDesk(p, i) {
+  const t = p.tasks[i],
+    now = deskOf(t),
+    built = deskOf(p.tasks[3]);
+  const avoid = i === 4 ? [built] : [];
+  if (spent(limits[now]) || avoid.includes(now)) {
+    const to = cover(now, {
+      modes: modes(),
+      limits,
+      busy: busyDesks(p, i),
+      avoid,
+    });
+    if (to === null) return false;
+    handOver(
+      p,
+      i,
+      to,
+      avoid.includes(now)
+        ? "The builder does not review its own work."
+        : roles[now] + " is out of plan usage.",
+    );
+  } else if (i === 3 && t.by === undefined) {
+    const best = builder({ modes: modes(), limits });
+    if (best !== now)
+      handOver(p, i, best, roles[best] + " has more plan usage left.");
+  }
+  return true;
+}
 async function dispatch(i) {
   let p = project;
   if (!p || p.demo || !ready(p, i)) return;
   let t = p.tasks[i],
-    key = p.id + i,
-    n = t.seat;
-  if (running.has(key) || t.ticket || route(n) === "manual") return;
+    key = p.id + i;
+  if (running.has(key) || t.ticket) return;
+  if (!chooseDesk(p, i)) {
+    t.error =
+      i === 4 && deskOf(t) === deskOf(p.tasks[3])
+        ? "Connect another desk to review this. The builder cannot review its own work."
+        : "Every connected desk is out of plan usage. Run the team again after a reset.";
+    resetRun();
+    repaintAfter(i);
+    return;
+  }
+  const n = deskOf(t);
+  // One request per desk. The next free moment picks this step up.
+  if (busyDesks(p, i).includes(n) && route(n) === "cli") return;
+  if (route(n) === "manual") return;
+  let again = false;
   running.add(key);
   t.error = "";
   repaintAfter(i);
@@ -1510,11 +1675,17 @@ async function dispatch(i) {
         "No usable reply. Check the connection or use the app handoff.",
       );
   } catch (e) {
-    t.error = e.message;
-    resetRun();
+    if (limited(e)) {
+      markSpent(n);
+      again = true;
+    } else {
+      t.error = e.message;
+      resetRun();
+    }
   } finally {
     running.delete(key);
     repaintAfter(i);
+    if (again) dispatch(i);
     advance();
   }
 }
@@ -1536,7 +1707,7 @@ function advance() {
   for (let i of jobs) {
     let t = p.tasks[i];
     if (
-      route(t.seat) !== "manual" &&
+      route(deskOf(t)) !== "manual" &&
       !t.ticket &&
       !t.error &&
       !running.has(p.id + i)
@@ -1561,15 +1732,15 @@ async function checkFolders() {
         ticket = t.ticket;
       if (
         !ticket ||
-        route(t.seat) !== "folder" ||
-        available[t.seat].folder !== t.folder ||
-        (t.binding && t.binding !== available[t.seat].binding)
+        route(deskOf(t)) !== "folder" ||
+        available[deskOf(t)].folder !== t.folder ||
+        (t.binding && t.binding !== available[deskOf(t)].binding)
       )
         continue;
       let r = await post("collect", {
-        seat: t.seat,
+        seat: deskOf(t),
         ticket,
-        binding: available[t.seat].binding,
+        binding: available[deskOf(t)].binding,
       });
       if (r.answer) r = unpackReply(r.answer);
       if (
@@ -1771,7 +1942,15 @@ function renderChat() {
         portrait(i) +
         "<span>" +
         name.split(" ")[0] +
-        "</span></button>",
+        "</span>" +
+        (leftText(i)
+          ? '<small class="' +
+            (spent(limits[i]) ? "spent" : "") +
+            '">' +
+            leftText(i) +
+            "</small>"
+          : "") +
+        "</button>",
     )
     .join("");
   chatHint();
@@ -1860,6 +2039,15 @@ function renderChat() {
       (autoMeeting && meetingBusy
         ? btn("pauseChat", "Pause after reply", "flat tiny")
         : "") +
+      (!meetingBusy && cover(seat, { modes: modes(), limits }) !== null
+        ? btn(
+            "coverChat",
+            "Hand to " +
+              roles[cover(seat, { modes: modes(), limits })].split(" ")[0],
+            "flat tiny",
+            cover(seat, { modes: modes(), limits }),
+          )
+        : "") +
       (!meetingBusy && m.index + 1 < m.seats.length
         ? btn("skipChat", "Skip turn", "flat tiny")
         : "") +
@@ -1898,9 +2086,11 @@ function reviewChat(resume = false) {
             roles[seat] +
             "</strong><small>" +
             esc(modeLabel(seat)) +
+            (leftText(seat) ? " · " + leftText(seat) : "") +
             "</small></div></div>",
         )
         .join("") +
+      takeoverNote +
       '<p class="detail">Daybreak shares your topic, recent messages and relevant project updates with each listed desk. Messages stay in this team thread for later turns. Manual handoffs wait for you.</p>' +
       '<div class="note">Up to ' +
       seats.length +
@@ -1989,6 +2179,20 @@ function acceptChat(room, m, answer, mode, usage) {
   }
   return true;
 }
+function coverTurn(room, m, reason, to) {
+  const from = who(m);
+  to ??= cover(from, { modes: modes(), limits });
+  if (to === null) return false;
+  m.covers = { ...m.covers, [m.index]: m.covers?.[m.index] ?? from };
+  m.seats[m.index] = to;
+  Object.assign(m, { ticket: "", binding: "", prompt: "", error: "" });
+  append(
+    room,
+    -2,
+    roles[to] + " takes over this turn from " + roles[from] + ". " + reason,
+  );
+  return true;
+}
 async function advanceChat() {
   const room = chatRoom(),
     m = room.meeting;
@@ -2001,6 +2205,17 @@ async function advanceChat() {
   ) {
     chatChanged();
     return;
+  }
+  if (spent(limits[who(m)])) {
+    if (
+      !coverTurn(room, m, roles[who(m)] + " is out of plan usage.")
+    ) {
+      m.error =
+        "Every connected desk is out of plan usage. Continue after a reset.";
+      autoMeeting = null;
+      chatChanged();
+      return;
+    }
   }
   const seat = who(m),
     mode = route(seat);
@@ -2041,8 +2256,12 @@ async function advanceChat() {
     } else if (!acceptChat(room, m, r.answer, mode, r.usage))
       throw Error("No usable reply.");
   } catch (e) {
-    m.error = e.message || "Check this connection.";
-    autoMeeting = null;
+    // The next pass hands the turn to a desk that has usage left.
+    if (limited(e)) markSpent(seat);
+    else {
+      m.error = e.message || "Check this connection.";
+      autoMeeting = null;
+    }
   } finally {
     running.delete(key);
     meetingBusy = false;
@@ -2203,6 +2422,21 @@ document.addEventListener("click", async (e) => {
         break;
       case "restore":
         await restorePoint();
+        break;
+      case "coverChat": {
+        const room = chatRoom(),
+          m = room.meeting;
+        if (!m || meetingBusy) break;
+        coverTurn(room, m, "You handed it over.", i);
+        beginChat(true);
+        break;
+      }
+      case "coverTask":
+        if (running.has(p.id + Number(b.dataset.step))) break;
+        handOver(p, Number(b.dataset.step), i, "You handed it over.");
+        dispatch(Number(b.dataset.step));
+        close();
+        paint();
         break;
       case "skipChat":
         skipTurn();
@@ -2399,7 +2633,7 @@ document.addEventListener("click", async (e) => {
         redo(p, k, note);
         updateTeam(
           p,
-          "Revision for " + roles[p.tasks[k].seat] + " · " + note.slice(0, 240),
+          "Revision for " + roles[deskOf(p.tasks[k])] + " · " + note.slice(0, 240),
         );
         save();
         board();
@@ -2495,7 +2729,7 @@ document.addEventListener("click", async (e) => {
       case "disable":
       case "enable":
         if (
-          projects.some((q) => q.tasks.some((t) => t.ticket && t.seat === i))
+          projects.some((q) => q.tasks.some((t) => t.ticket && deskOf(t) === i))
         ) {
           tell(
             "Finish or reset the existing folder assignment before changing this connection.",

@@ -18,7 +18,9 @@ let useFolders = false,
   testCode = "",
   collected = null,
   team = null,
-  requests = [];
+  requests = [],
+  plan = {},
+  full = [];
 const calls = async ({ action, params }) => {
   switch (action) {
     case "snapshots":
@@ -46,6 +48,8 @@ const calls = async ({ action, params }) => {
       return {};
     case "import":
       return { body: oldfile };
+    case "capacity":
+      return structuredClone(plan);
     case "workspace":
       team =
         params.op === "choose" ? { id: "w" + requests.length, name: "Shop" } : null;
@@ -74,6 +78,8 @@ const calls = async ({ action, params }) => {
     case "run":
       orders.push(params.seat);
       requests.push(params);
+      if (full.includes(params.seat))
+        throw new Error("Limit reached. No plan usage left.");
       prompts.push(params.prompt);
       if (params.mode === "folder") {
         assert.equal(params.binding, "folder" + params.seat);
@@ -504,6 +510,69 @@ const wake = async () => {
   assert(requests[3].prompt.includes("real files in the shared workspace"));
   assert(!requests[3].prompt.includes("Do not send messages, run commands"));
   console.log("PASS: agents share one workspace with the reviewed access");
+  app.window.close();
+  // Takeover, balance and independent review.
+  const plenty = (used) => ({
+    at: 1,
+    limited: false,
+    windows: [{ name: "5-hour", used }],
+  });
+  const fresh = async () => {
+    cache = {};
+    orders = [];
+    requests = [];
+    app = run();
+    await wake();
+    await wake();
+  };
+  const project = async () => {
+    click("exitChat");
+    qs("#brief").value = "Build a shop page";
+    click("assign");
+    await wake();
+    click("run");
+    click("confirmRun");
+    for (let n = 0; n < 6; n++) await wake();
+  };
+  plan = { 0: plenty(20), 3: plenty(30) };
+  full = [3];
+  await fresh();
+  await say("@Codex fix the header");
+  await wake();
+  assert.deepEqual(orders, [3, 0]);
+  assert(requests[1].prompt.includes("taking this turn over from Codex"));
+  assert(qs("#messages").textContent.includes("Claude takes over this turn from Codex"));
+  assert(!cache.threads.general.meeting);
+  assert(qs("#chatPeople").textContent.includes("Out of usage"));
+  assert(qs("#chatPeople").textContent.includes("80% left"));
+  click("usage");
+  assert(qs("#usage").textContent.includes("80% left"));
+  assert(qs("#usage").textContent.includes("does not report plan usage left"));
+  app.window.close();
+  // Codex runs out in the build. Claude builds, so another desk reviews.
+  await fresh();
+  await project();
+  assert.deepEqual(orders.slice(0, 1).concat(orders.slice(3)), [0, 3, 0, 1]);
+  assert.deepEqual([...orders.slice(1, 3)].sort(), [1, 2]);
+  assert.equal(cache.projects[0].tasks[3].by, 0);
+  assert.equal(cache.projects[0].tasks[4].by, 1);
+  assert(cache.projects[0].tasks[4].answer);
+  app.window.close();
+  // Claude has clearly more left, so it builds and Codex reviews.
+  full = [];
+  plan = { 0: plenty(5), 3: plenty(70) };
+  await fresh();
+  await project();
+  assert.deepEqual(orders.slice(3), [0, 3]);
+  app.window.close();
+  // Nobody has usage left. The round stops and says why.
+  full = [0, 1, 2, 3];
+  await fresh();
+  await say("@Claude hello");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual([...orders].sort(), [0, 1, 2, 3]);
+  assert(cache.threads.general.meeting.error.includes("Every connected desk"));
+  console.log("PASS: visible takeover, balanced building and independent review");
   app.window.close();
 })().catch((e) => {
   console.error(e);
