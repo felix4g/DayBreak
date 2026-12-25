@@ -2079,14 +2079,20 @@ function handOver(p, i, to, reason) {
 }
 // Settle who does a step before it starts, using the latest limits.
 function chooseDesk(p, i) {
+  // This can move the review, so it comes before reading who has the step.
+  if (i === 4) settleReviewer(p);
   const t = p.tasks[i],
     now = deskOf(t);
-  if (i === 4) settleReviewer(p);
   if (!connected(now) || spent(limits[now])) {
     const why =
       roles[now] +
       (connected(now) ? " is out of plan usage." : " isn’t connected.");
-    if (automation !== p.id) return why + " Hand this step to another desk.";
+    if (automation !== p.id)
+      return (
+        why +
+        (connected(now) ? " Hand" : " Connect it, or hand") +
+        " this step to another desk."
+      );
     const to = cover(now, {
       modes: modes(),
       limits,

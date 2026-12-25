@@ -290,6 +290,30 @@ const wake = async () => {
   qs('[data-action="task"][data-v="4"]').click();
   assert(qs('#modal [data-action="connect"]'));
   assert(!qs("#modal textarea"));
+  app.window.close();
+  // Run alone, a review still held by its builder moves on and never goes quiet.
+  const reviewAlone = async () => {
+    delete cache.projects[0].tasks[4].by;
+    cache.projects[0].tasks[4].seat = cache.projects[0].tasks[3].by ?? 0;
+    cache.projects[0].tasks[4].error = "";
+    orders = [];
+    app = run();
+    await wake();
+    qs('[data-action="task"][data-v="4"]').click();
+    qs('#modal [data-action="single"]').click();
+    await wake();
+  };
+  await reviewAlone();
+  assert.deepEqual(orders, []);
+  assert(cache.projects[0].tasks[4].error.includes("isn’t connected"));
+  app.window.close();
+  // A builder that is out of usage does not hold up a connected reviewer.
+  modesNow = ["cli", "manual", "manual", "cli"];
+  plan = { 0: { at: Math.floor(Date.now() / 1000), limited: true, windows: [] } };
+  await reviewAlone();
+  assert.deepEqual(orders, [3]);
+  assert(cache.projects[0].tasks[4].answer);
+  plan = {};
   modesNow = null;
   app.window.close();
   orders = [];
