@@ -283,7 +283,7 @@ function threadView() {
               }),
             ) +
             '</time></div><div class="bubble">' +
-            esc(m.text) +
+            esc(m.text.replace(/\*\*|`/g, "")) +
             "</div></div></article>",
         )
         .join("") || '<p class="detail">No posts yet.</p>') +
