@@ -18,8 +18,9 @@ export function startRound({ target, topic, seats, work = "" }) {
   );
   return m;
 }
-function add(m, seat, part = "") {
-  const turn = { id: m.next++, seat, part, state: "queued" };
+// "by" is the desk that asked for the turn. The founder is -1.
+function add(m, seat, part = "", by = -1) {
+  const turn = { id: m.next++, seat, part, by, state: "queued" };
   const last = m.turns.findIndex(
     (t) => t.part === "close" && t.state === "queued",
   );
@@ -78,7 +79,7 @@ export function invite(m, from, text, available) {
     if (seat === from || !available.includes(seat)) continue;
     if (queued(m).some((t) => t.seat === seat)) continue;
     m.invites++;
-    add(m, seat);
+    add(m, seat, "", from);
     added.push(seat);
   }
   return added;

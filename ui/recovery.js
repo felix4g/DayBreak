@@ -68,5 +68,6 @@ export function prepareRestore(snapshot, current) {
     drafts,
     draft: typeof next.draft === "string" ? next.draft : "",
     chatOpen: next.chatOpen !== false,
+    boardHidden: next.boardHidden === true,
   };
 }

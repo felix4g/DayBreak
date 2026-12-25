@@ -156,6 +156,7 @@ let ledger = Array.isArray(initial.ledger) ? initial.ledger : [];
 let checks = initial.checks || {};
 // Plan usage a folder app reported about itself. Shown until its reset time.
 let plans = initial.plans || {};
+let boardHidden = initial.boardHidden === true;
 const number = (n) => (n == null ? "—" : n.toLocaleString());
 function logReply(seat, source, mode, usage, stage, pid) {
   if (route(seat) === "cli") setTimeout(refreshLimits, 0);
@@ -174,19 +175,164 @@ const todayRows = () => {
   const entries = ledger.filter((e) => new Date(e.at).toDateString() === today);
   return people.map((_, i) => summarize(entries, i));
 };
-function liveStatus(i) {
-  if (spent(limits[i])) return ["Out of usage", "warn"];
-  if (turnOf(i)?.ticket) return ["Waiting", "now"];
-  if (inMeeting(i) || running.has("chat-" + i)) return ["Working", "busy"];
-  if (project?.tasks.some((t) => deskOf(t) === i && t.ticket && !t.answer))
-    return ["Waiting", "now"];
-  if (probing.has(i)) return ["Testing", "busy"];
-  if (route(i) === "manual") return ["App handoff", ""];
-  return [
-    currentCheck(i)?.state === "passed" ? "Connected" : "Configured",
-    "ok",
-  ];
+// What a desk is doing now. The board, office labels, roster and chat cards all
+// use this. "Working" means a request is running on this Mac. Grok Bot and Muse
+// answer from their own apps, so Daybreak only knows that a request was sent.
+function deskNow(i) {
+  const p = project?.demo ? null : project,
+    turn = turnOf(i),
+    room = openRooms().find((r) => live(r.meeting).includes(turn)),
+    step = p?.tasks.findIndex(
+      (t, k) => deskOf(t) === i && (running.has(p.id + k) || t.ticket),
+    ),
+    job = step >= 0 ? p.tasks[step] : null;
+  if (project?.demo && samplePlaying && stateOf(i)[0] === "Demo")
+    return ["Demo", "busy", "Sample only, no AI is running"];
+  if (job && !job.ticket) return ["Working", "busy", job.name];
+  if (running.has("chat-" + i))
+    return [
+      "Working",
+      "busy",
+      "Replying to " +
+        who(turn?.by ?? -1) +
+        (room && isPrivate(room) ? " privately" : ""),
+    ];
+  if (probing.has(i)) return ["Testing", "busy", "Checking its connection"];
+  if (turn?.ticket)
+    return ["Waiting", "now", "Sent to its app, no reply yet", turn.sentAt];
+  if (job) return ["Waiting", "now", job.name + " sent to its app", job.sentAt];
+  if (turn) return ["Needs you", "warn", "Pass its message on in its app"];
+  if (openRooms().some((r) => r.meeting.asks === i))
+    return ["Needs you", "warn", "Asked you a question"];
+  if (spent(limits[i]))
+    return [
+      "Out of usage",
+      "warn",
+      resetText(limits[i].resetsAt).replace(" · r", "R") || "Reset unknown",
+    ];
+  const next = openRooms().find((r) =>
+    queued(r.meeting).some((t) => t.seat === i),
+  );
+  if (next)
+    return approved.has(next)
+      ? ["Up next", "now", "Waiting for its turn"]
+      : ["Paused", "warn", "Press Continue in the chat"];
+  if (p && !p.approved)
+    for (const k of pending(p)) {
+      const t = p.tasks[k];
+      if (deskOf(t) !== i) continue;
+      if (t.error) return ["Needs you", "warn", t.name + ": " + t.error];
+      return automation === p.id && route(i) !== "manual"
+        ? ["Up next", "now", t.name]
+        : ["Not started", "", t.name + " is ready to start"];
+    }
+  if (route(i) === "manual")
+    return ["Not connected", "", "Set up in Connections"];
+  return ["Idle", "ok", leftText(i) || "Free for work"];
 }
+const who = (seat) => (seat === -1 ? "you" : roles[seat]);
+// When each desk entered its current state in this session.
+const entered = [];
+function since(i, [state, , text, sentAt]) {
+  if (sentAt) return sentAt;
+  const key = state + text;
+  if (entered[i]?.key !== key) entered[i] = { key, at: Date.now() };
+  return ["Working", "Testing"].includes(state) ? entered[i].at : 0;
+}
+const elapsed = (at) => {
+  const s = Math.max(0, Math.floor((Date.now() - at) / 1000));
+  return s < 60
+    ? s + "s"
+    : s < 3600
+      ? Math.floor(s / 60) + "m " + (s % 60) + "s"
+      : Math.floor(s / 3600) + "h " + (Math.floor(s / 60) % 60) + "m";
+};
+setInterval(() => {
+  for (const el of $all("[data-since]"))
+    el.textContent = elapsed(Number(el.dataset.since));
+}, 1000);
+function addressees(msg) {
+  if (msg.to === "team") return "everyone";
+  return msg.to?.length ? msg.to.map(who).join(", ") : "";
+}
+// Always on the office view: who is working, and who last wrote to whom.
+function renderLive() {
+  const desks = people.map((_, i) => deskNow(i)),
+    busy = desks.filter((d) => d[1] === "busy").length,
+    open = !boardHidden;
+  const talk = [threadKey(), ...people.map((_, i) => "dm-" + i)]
+    .flatMap((key) =>
+      (threads[key]?.feed || [])
+        .filter((m) => m.seat >= -1 && m.to?.length)
+        .slice(-3)
+        .map((m) => ({ ...m, key })),
+    )
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 3);
+  const html =
+    '<button class="liveHead" data-action="liveBoard" aria-expanded="' +
+    open +
+    '"><strong>Team now</strong><small>' +
+    (busy ? busy + " working" : "Nobody working") +
+    "</small>" +
+    icon(open ? "chevron-up" : "chevron-down") +
+    "</button>" +
+    (open
+      ? desks
+          .map((d, i) => {
+            const at = since(i, d);
+            return (
+              '<button class="liveDesk" data-action="person" data-v="' +
+              i +
+              '" title="Private chat with ' +
+              roles[i] +
+              '"><i class="' +
+              d[1] +
+              '"></i><span><b>' +
+              roles[i] +
+              "</b><small>" +
+              esc(d[2]) +
+              '</small></span><em class="' +
+              d[1] +
+              '">' +
+              d[0] +
+              (at
+                ? '<small data-since="' + at + '">' + elapsed(at) + "</small>"
+                : "") +
+              "</em></button>"
+            );
+          })
+          .join("") +
+        '<div class="liveTalk"><strong>Who wrote to whom</strong>' +
+        (talk
+          .map(
+            (m) =>
+              '<button data-action="openThread" data-v="' +
+              esc(m.key) +
+              '"><span>' +
+              (m.seat === -1 ? "You" : roles[m.seat]) +
+              " → " +
+              esc(addressees(m)) +
+              (m.key.startsWith("dm-") ? " · private" : "") +
+              "</span><time>" +
+              esc(clockTime(m.at)) +
+              "</time></button>",
+          )
+          .join("") || "<small>No messages yet</small>") +
+        "</div>"
+      : "");
+  const el = $("#live");
+  // Leave the board alone when nothing changed, so clicks and focus survive.
+  if (el._html === html) return;
+  const focused = document.activeElement,
+    at = el.contains(focused) ? [...$all("#live button")].indexOf(focused) : -1;
+  el._html = html;
+  el.innerHTML = html;
+  icons();
+  if (at >= 0) $all("#live button")[at]?.focus();
+}
+const clockTime = (at) =>
+  new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 function usageView(scope = "all") {
   let now = new Date();
   const entries = ledger.filter(
@@ -444,10 +590,9 @@ function paint() {
 }
 function statuses() {
   office?.meeting(groupRound());
+  renderLive();
   people.forEach((p, i) => {
-    let [s, c] = project ? stateOf(i) : ["Idle", ""];
-    if (inMeeting(i)) [s, c] = ["Chatting", "busy"];
-    else if (groupRound()) [s, c] = ["Meeting", "now"];
+    const [s, c] = deskNow(i);
     let el = $("#status" + i);
     el.dataset.work = s;
     el.textContent = s;
@@ -455,12 +600,7 @@ function statuses() {
     let pin = pins[i];
     pin.querySelector("em").textContent = s === "Idle" ? "" : s;
     pin.classList.toggle("busy", c === "busy");
-    office?.active(
-      i,
-      c === "busy" ||
-        s === "Sent to folder" ||
-        (probing.has(i) && route(i) !== "folder"),
-    );
+    office?.active(i, c === "busy" || s === "Waiting");
   });
 }
 import {
@@ -506,6 +646,7 @@ function workspace() {
     draft: $("#brief")?.value ?? draft,
     drafts: Object.fromEntries(draftChat),
     chatOpen: !$("#teamroom").hidden,
+    boardHidden,
     plans,
   };
 }
@@ -671,7 +812,7 @@ function profile(i) {
       "</h2><small>" +
       esc(modeLabel(i)) +
       "</small></div>" +
-      tag(liveStatus(i)[0], liveStatus(i)[1]) +
+      tag(...deskNow(i)) +
       "</div><p>" +
       people[i][3] +
       '</p><p class="detail"><strong>Sub-agent team:</strong> ' +
@@ -1772,6 +1913,7 @@ async function dispatch(i) {
     });
     if (r.ticket) {
       t.ticket = r.ticket;
+      t.sentAt = Date.now();
       t.folder = available[n].folder;
       t.binding = available[n].binding || "";
       t.error = "";
@@ -1907,8 +2049,8 @@ const openRooms = () =>
   [threadKey(), ...people.map((_, i) => "dm-" + i)]
     .map((key) => threads[key])
     .filter((room) => room?.meeting);
-function append(item, seat, body, source = "") {
-  item.feed.push({ seat, text: body, source, at: Date.now() });
+function append(item, seat, body, source = "", to = undefined) {
+  item.feed.push({ seat, text: body, source, at: Date.now(), to });
   if (($("#teamroom").hidden || item !== chatRoom()) && seat !== -1)
     item.unread++;
 }
@@ -2175,6 +2317,7 @@ function renderChat() {
   );
   $("#unread").hidden = !unread;
   $("#unread").textContent = String(unread || "");
+  renderLive();
   if ($("#teamroom").hidden) return;
   const alone = privateSeat !== null;
   $("#teamroom h2").textContent = alone ? roles[privateSeat] : "Groupchat";
@@ -2204,7 +2347,7 @@ function renderChat() {
     "</button>";
   const cards = people
     .map(([name], i) => {
-      const [status, cls] = liveStatus(i);
+      const [status, cls] = deskNow(i);
       const usage =
         rows[i].total != null
           ? number(rows[i].total) + " tokens"
@@ -2248,10 +2391,7 @@ function renderChat() {
   log.innerHTML = room.feed.length
     ? room.feed
         .map((msg, i) => {
-          const when = new Date(msg.at).toLocaleTimeString([], {
-            hour: "numeric",
-            minute: "2-digit",
-          });
+          const when = clockTime(msg.at);
           if (msg.seat === -2)
             return (
               '<div class="bulletin">' +
@@ -2266,6 +2406,9 @@ function renderChat() {
             (founder ? '<b class="founder">Y</b>' : portrait(msg.seat)) +
             '<div class="grow"><div class="between"><strong>' +
             (founder ? "You" : roles[msg.seat]) +
+            (!alone && msg.to?.length
+              ? '<span class="to"> → ' + esc(addressees(msg)) + "</span>"
+              : "") +
             "</strong><time>" +
             esc(when) +
             '</time></div><div class="bubble">' +
@@ -2383,7 +2526,7 @@ function speakPrivate(resume) {
     topic = $("#say").value.trim();
   if (!resume) {
     if (!topic) return $("#say").focus();
-    append(room, -1, topic);
+    append(room, -1, topic, "", [seat]);
     $("#say").value = "";
     draftChat.delete(viewKey());
     if (room.meeting) interrupt(room.meeting, [seat]);
@@ -2412,7 +2555,7 @@ function speakNow() {
     target = chatTarget();
   if (!topic || !target) return $("#say").focus();
   const named = target !== "team";
-  append(room, -1, topic, named ? "To " + addressed(target) : "Everyone");
+  append(room, -1, topic, "", named ? seatsFor(target) : "team");
   $("#say").value = "";
   draftChat.delete(viewKey());
   $("#audience").value = "team";
@@ -2500,12 +2643,7 @@ function beginChat(resume) {
       seats: seatsFor(target),
       work: $("#workMode").checked ? sharedFolder()?.id || "" : "",
     });
-    append(
-      room,
-      -1,
-      topic,
-      target === "team" ? "All four desks" : "To " + addressed(target),
-    );
+    append(room, -1, topic, "", target === "team" ? "team" : seatsFor(target));
     $("#say").value = "";
     draftChat.delete(viewKey());
     $("#audience").value = "team";
@@ -2536,7 +2674,8 @@ function acceptChat(room, m, turn, answer, mode, usage) {
           ? "Folder reply"
           : modeLabel(i);
   if (passed(answer)) append(room, -2, roles[i] + " had nothing to add.");
-  else append(room, i, answer.trim(), source);
+  else append(room, i, answer.trim(), source, [turn.by ?? -1]);
+  const said = passed(answer) ? null : room.feed.at(-1);
   logReply(
     i,
     source,
@@ -2571,6 +2710,7 @@ function acceptChat(room, m, turn, answer, mode, usage) {
       answer,
       people.map((_, n) => n).filter((n) => route(n) !== "manual"),
     );
+    if (joined.length && said) said.to = joined;
     for (const seat of joined)
       append(room, -2, roles[i] + " asked " + roles[seat] + " to join.");
   }
@@ -3003,6 +3143,15 @@ document.addEventListener("click", async (e) => {
         break;
       case "close":
         close();
+        break;
+      case "liveBoard":
+        boardHidden = !boardHidden;
+        persist();
+        renderLive();
+        break;
+      case "openThread":
+        if (v.startsWith("dm-")) openPrivate(Number(v.slice(3)));
+        else openGroup();
         break;
       case "person":
         openPrivate(i);

@@ -1472,3 +1472,106 @@ body:has(dialog[open]) {
 #mentions [aria-pressed="true"] {
   background: var(--wash);
 }
+#live {
+  position: absolute;
+  left: 21px;
+  top: 74px;
+  width: 268px;
+  max-height: calc(100% - 160px);
+  overflow: auto;
+  padding: 5px;
+}
+#live button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13px;
+}
+#live .liveHead small {
+  flex: 1;
+  color: #d5d3ea;
+}
+#live .liveDesk span {
+  flex: 1;
+  min-width: 0;
+}
+#live .liveDesk b,
+#live .liveDesk span small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#live small,
+#live time {
+  color: #c6c4da;
+  font-size: 11.5px;
+  font-weight: 450;
+}
+#live .liveDesk > i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8d8ca3;
+}
+#live .liveDesk > i.busy {
+  background: #62e39c;
+  box-shadow: 0 0 0 4px #62e39c33;
+}
+#live .liveDesk > i.now {
+  background: #ffd372;
+}
+#live .liveDesk > i.warn {
+  background: #ff9a6b;
+}
+#live em {
+  flex: none;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 12px;
+  text-align: right;
+  color: #e3e1f3;
+}
+#live em small {
+  display: block;
+}
+#live em.busy {
+  color: #8df0b8;
+}
+#live em.now {
+  color: #ffdf95;
+}
+#live em.warn {
+  color: #ffb795;
+}
+.liveTalk {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid #ffffff24;
+}
+.liveTalk > strong,
+.liveTalk > small {
+  display: block;
+  padding: 0 9px 3px;
+  font-size: 12px;
+}
+#live .liveTalk button {
+  justify-content: space-between;
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+.message .to {
+  color: var(--muted, #6d6c80);
+  font-weight: 500;
+}
+@media (max-width: 680px) {
+  #live {
+    left: 10px;
+    width: 218px;
+  }
+}
