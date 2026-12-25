@@ -6,9 +6,10 @@ mkdirSync(assets,{recursive:true});
 const ui = path => readFileSync('ui/'+path,'utf8');
 const embed = (path,type) => 'data:'+type+';base64,'+readFileSync('ui/'+path).toString('base64');
 const safe = js => js.replace(/<\/script/gi,'<\\/script');
-const js = await build({entryPoints:['ui/desktop.js'],bundle:true,format:'iife',target:'safari16',minify:true,legalComments:'none',write:false});
+const js = await build({entryPoints:['ui/desktop.js'],bundle:true,format:'iife',target:'safari16',minify:true,legalComments:'none',loader:{'.vrm':'binary'},write:false});
 let css = ui('styles.css');
 for(const f of ['dm-sans.woff2','space-grotesk.woff2']) css=css.replaceAll('./'+f,embed(f,'font/woff2'));
+for(const n of [0,1,2,3]) css=css.replace('./cast/'+n+'.webp',embed('cast/'+n+'.webp','image/webp'));
 const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; object-src 'none'; form-action 'none'";
 const html = ui('index.html')
   .replace('<link rel="stylesheet" href="./styles.css" />',()=>'<meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>'+css+'</style>')

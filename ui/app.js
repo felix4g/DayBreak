@@ -82,56 +82,8 @@ const people = [
     "https://chatgpt.com/codex",
   ],
 ];
-// Small versions of the four office characters.
-const faces = [
-  '<path d="M9 45Q5 12 24 6Q43 12 39 45Z" fill="#c4562c"/><path d="M12 48Q14 38 24 38Q34 38 36 48Z" fill="#2f5d50"/><path d="M20 38h8l-4 6z" fill="#fff0d8"/>',
-  '<path d="M8 27L3 19L10 19L7 10L15 13L17 4L24 10L32 4L33 12L42 10L38 19L45 20L40 29Z" fill="#27345f"/><path d="M11 48Q13 38 24 38Q35 38 37 48Z" fill="#3d4a68"/><path d="M15 41Q24 47 33 41" stroke="#ff8a3c" stroke-width="3" fill="none"/>',
-  '<path d="M11 14Q0 16 4 40Q9 38 12 26ZM37 14Q48 16 44 40Q39 38 36 26Z" fill="#8b46c9"/><path d="M4 30Q4 38 5 43Q10 38 11 30ZM44 30Q44 38 43 43Q38 38 37 30Z" fill="#ff8fd0"/><path d="M12 48Q14 39 24 39Q34 39 36 48Z" fill="#d9b8ff"/>',
-  '<path d="M7 36Q3 28 8 22Q8 7 24 6Q40 7 40 22Q45 28 41 36L36 34L12 34Z" fill="#2fa893"/><path d="M11 48Q13 39 24 39Q35 39 37 48Z" fill="#c9f2e4"/><path d="M16 40Q24 45 32 40" stroke="#d89a3a" stroke-width="3.4" fill="none"/>',
-];
-const hairs = [
-  '<path d="M10 25Q9 8 24 8Q39 8 38 25Q34 21 32 15Q27 21 22 15Q17 22 10 25Z" fill="#c4562c"/><path d="M24 9L22 19L27 11Z" fill="#ee8b4c"/><g stroke="#7b5a34" stroke-width="1.3" fill="none"><circle cx="17.7" cy="27.5" r="5.3"/><circle cx="30.3" cy="27.5" r="5.3"/></g><path d="M36 31q4 3 1 6q4 3 0 6" stroke="#ee8b4c" stroke-width="4" fill="none"/>',
-  '<path d="M10 26Q9 10 24 10Q39 10 38 26L34 18L31 23L27 16L22 22L19 16L14 22Z" fill="#27345f"/><path d="M25 10L22 21L29 12Z" fill="#7cc4ff"/><path d="M33 33l5-2" stroke="#ffe9c9" stroke-width="2.6"/>',
-  '<path d="M11 28Q9 9 24 9Q39 9 37 28Q35 22 33 18L29 22L24 17L19 22L15 18Q13 22 11 28Z" fill="#8b46c9"/><path d="M11 13Q24 6 37 13" stroke="#6ffcf0" stroke-width="2.6" fill="none"/><path d="M15 13l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8-2.1-1.9 2.8-.3z" fill="#ffd65c"/>',
-  '<path d="M10 28Q8 9 24 9Q40 9 38 28Q36 20 31 17Q27 22 22 17Q18 23 10 28Z" fill="#2fa893"/><path d="M9 14Q24 8 39 14" stroke="#2b2438" stroke-width="2" fill="none"/><g fill="#a6fff0" stroke="#d89a3a" stroke-width="2"><circle cx="18.5" cy="12" r="4"/><circle cx="29.5" cy="12" r="4"/></g>',
-];
-function portrait(i) {
-  const skin = ["#ffe1cb", "#f3c7a2", "#ffdcd6", "#ffe3cd"][i],
-    eye = ["#c98a1b", "#2f7be0", "#d047b4", "#12a08a"][i],
-    back = ["#ffe5cf", "#dceafe", "#f3defb", "#c9f6ef"][i];
-  return (
-    '<div class="portrait"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="' +
-    back +
-    '"/>' +
-    faces[i] +
-    '<path d="M11 24Q11 12 24 12Q37 12 37 24Q37 35 24 40Q11 35 11 24Z" fill="' +
-    skin +
-    '"/>' +
-    [17.7, 30.3]
-      .map(
-        (x) =>
-          '<ellipse cx="' +
-          x +
-          '" cy="28" rx="2.5" ry="3.6" fill="' +
-          eye +
-          '"/><ellipse cx="' +
-          x +
-          '" cy="28.3" rx="1.1" ry="1.9" fill="#1f1828"/><circle cx="' +
-          (x - 0.9) +
-          '" cy="26.6" r=".9" fill="#fff"/><path d="M' +
-          (x - 3.4) +
-          " 25.4Q" +
-          x +
-          " 22.8 " +
-          (x + 3.4) +
-          ' 25.4" stroke="#2a1c2c" stroke-width="1.3" fill="none"/>',
-      )
-      .join("") +
-    '<path d="M22 34.5Q24 36 26 34.5" stroke="#9b4a45" stroke-width="1.1" fill="none" stroke-linecap="round"/>' +
-    hairs[i] +
-    "</svg></div>"
-  );
-}
+// The four office characters' faces, from ui/cast
+const portrait = (i) => '<div class="portrait" style="--face:var(--face' + i + ')"></div>';
 const btn = (a, txt, cl = "secondary", v = "", ico = "") =>
   '<button class="' +
   cl +

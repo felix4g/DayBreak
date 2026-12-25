@@ -244,3 +244,12 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+----------------------------------------------------------------------
+Desk characters
+
+Built from VRoid Studio sample models by pixiv Inc., released under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/): Sakurada Fumiriya,
+Victoria Rubin, Sendagaya Shibu, HairSample Male and HairSample Female, as
+collected at https://github.com/madjin/vrm-samples. Outfits, hair and colours
+were changed for Daybreak by art/cast.py.

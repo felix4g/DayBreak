@@ -501,7 +501,6 @@ export function studio(container, labels, choose) {
     tints = ["#ff914b", "#82afff", "#de98e8", "#4bdac1"];
   function worker(n, parent) {
     const rig = group(parent, 0, 0, -0.63),
-      head = group(rig, 0, 1.92, 0),
       seat = group(parent, 0, 0, -0.63);
     box(seat, 0, 0.61, -0.06, 1.02, 0.22, 0.95, ink, 0.1);
     box(seat, 0, 1.14, -0.5, 1.075, 1.11, 0.19, steel, 0.09);
@@ -513,8 +512,7 @@ export function studio(container, labels, choose) {
       ball(s, 0, 0.119, 0.44, 0.072, 0.058, 0.072, black);
     }
     chars.push({
-      ...person(n, rig, head),
-      head,
+      figure: person(n, rig),
       rig,
       blink: rand() * 4,
       active: false,
@@ -992,13 +990,9 @@ export function studio(container, labels, choose) {
           v = step(t, 0.12, exit);
       }
       const atTable = !!v.waiting && !v.done;
-      c.seated.visible = atTable || v.done;
-      c.feet.visible = !c.seated.visible;
-      c.shadow.visible = !c.seated.visible;
-      c.walk = c.feet.visible;
+      c.figure.stand(!atTable && !v.done);
+      c.shadow.visible = c.walk = c.figure.up;
       c.wave = c.walk ? Math.sin(t.stride) : 0;
-      c.feet.children[0].rotation.x = c.wave * 0.5;
-      c.feet.children[1].rotation.x = -c.wave * 0.5;
       c.shadow.position.set(t.x, 0.095, t.z);
       if (v.done) {
         c.rig.position.copy(c.home);
@@ -1036,11 +1030,10 @@ export function studio(container, labels, choose) {
     const c = visitor,
       t = c.trip,
       v = step(t, dt, meeting || c.active || c.recalled);
-    const { rig, feet, seated, shadow, n } = c;
+    const { rig, shadow, n } = c;
     c.walk = !v.waiting && !v.done;
     c.wave = c.walk ? Math.sin(t.stride) : 0;
-    seated.visible = v.done;
-    feet.visible = !v.done;
+    c.figure.stand(!v.done);
     shadow.visible = rig.visible = !v.hidden;
     if (v.done) {
       rig.position.copy(c.home);
@@ -1057,8 +1050,6 @@ export function studio(container, labels, choose) {
       const diff = v.heading - rig.rotation.y;
       rig.rotation.y +=
         Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 12);
-      feet.children[0].rotation.x = c.wave * 0.55;
-      feet.children[1].rotation.x = -c.wave * 0.55;
       shadow.position.set(t.x, 0.095, t.z);
       const status = c.active
         ? ""
@@ -1118,7 +1109,7 @@ export function studio(container, labels, choose) {
       rig.getWorldPosition(point);
       const nearSeat = n >= 2 && chars[n].conference?.rest > 0;
       b.classList.toggle("near-seat", nearSeat);
-      point.y = nearSeat ? 0.52 : [3.05, 3, 3.22, 3.1][n] * rig.scale.x;
+      point.y = nearSeat ? 0.52 : (rig.position.y + (chars[n].figure.up ? chars[n].figure.height + 0.2 : 2.75)) * rig.scale.x;
       point.project(camera);
       let x = (point.x + 1) * 0.5 * w,
         y = (1 - point.y) * 0.5 * h + (nearSeat ? 40 : 0);
@@ -1149,28 +1140,19 @@ export function studio(container, labels, choose) {
     stroll(Math.min(0.255, (ms - last) * 0.001));
     last = ms;
     let t = ms / 1000;
-    chars.forEach(
-      ({ n, hands, open, shut, sway, head, blink, active, trip, walk, wave }) => {
-        let v = t * 1.5 + n * 1.8;
-        head.rotation.y = -0.078 + 0.106 * Math.sin(v * 0.6);
-        head.rotation.x = 0.066 + (active ? 0.13 : 0) + 0.045 * Math.cos(v);
-        head.rotation.z = 0.026 * Math.sin(v * 1.34);
-        head.position.y =
-          1.989 + (active ? 0.054 : 0.026) * Math.sin(active ? v * 2 : v);
-        for (let i = 0; i < 2; i++)
-          hands[i].rotation.x =
-            trip || walk
-              ? 1.21 + (i ? 1 : -1) * wave * 0.48
-              : (active ? 0.099 : 0.021) *
-                Math.sin((active ? 15 : 3) * t + i * PI + n);
-        shut.visible = (t + blink) % 4.7 < 0.13;
-        open.visible = !shut.visible;
-        sway.forEach((o, i) => {
-          o.rotation.z = 0.05 * Math.sin(v * 1.2 + i) + (wave || 0) * 0.09;
-          o.rotation.x = 0.04 * Math.cos(v + i);
-        });
-      },
-    );
+    chars.forEach(({ n, figure, blink, active, walk, wave }) => {
+      const v = t * 1.5 + n * 1.8;
+      figure.move({
+        t,
+        active,
+        walk,
+        wave,
+        look: -0.06 + 0.106 * Math.sin(v * 0.6),
+        nod: 0.05 + (active ? 0.13 : 0) + 0.045 * Math.cos(v),
+        tilt: 0.026 * Math.sin(v * 1.34),
+        shut: (t + blink) % 4.7 < 0.13,
+      });
+    });
     if (!reduced) front.move(t);
     updateView();
     renderer.render(scene, camera);
