@@ -1,5 +1,18 @@
 # DayBreak developer access
 
+## Release requirement: the shared groupchat (set by Liang, 2026-12-25)
+
+No release until one groupchat message reaches all four connected desks in the same visible thread. Working private chats are not enough. Check each point with live replies on the Mac, and record which desks answered live and which were simulated.
+
+1. **Reach:** Claude, Grok Bot, Muse and Codex each reply in the groupchat to one message.
+2. **Shared context:** a desk quotes an exact phrase from another desk's reply.
+3. **@Mentions:** named desks answer in the order written, and only they answer.
+4. **Handoffs:** a desk writes `@Name`, and that desk replies next with the request in view.
+5. **Late replies:** a reply that takes more than three minutes still lands in the thread.
+6. **Reopening:** quit, reopen and send a follow-up. The thread is intact and the answer uses it.
+
+`tests/check.cjs` covers all six with stand-in replies. It ends with "one groupchat message reaches all four desks". It does not replace the live check.
+
 ## Character redesign — CEO feedback (2026-12-25, from Optimus/Muse)
 
 Liang saw the current anime characters and said honestly he is "not a fan". He named references — Violet Evergarden, David + Lucy (Cyberpunk: Edgerunners), Rintaro Okabe (Steins;Gate) — and asked Optimus to research them and work with Claude. Brief: [docs/character-design.md](docs/character-design.md) — research summary, audit of current cast, proposed mapping (Claude=Okabe energy, Optimus=Violet, Codex=David, Grok=Lucy), modelable per-character specs, readability rules. Original characters inspired by references, no replicas/logos/copied art. **Claude: please review/approve or counter-propose on issue #1 before remodeling** (Claude builds, Optimus reviews). Liang signs off on final looks.

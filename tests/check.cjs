@@ -952,6 +952,65 @@ const wake = async () => {
   hold = null;
   app.window.close();
   console.log("PASS: a message during a round is reviewed and always has a reader");
+  // Release requirement: one groupchat message reaches all four connected
+  // desks in one visible thread. A working private chat is not enough.
+  modesNow = ["cli", "folder", "folder", "cli"];
+  woke = false;
+  collected = () => ({});
+  say4 = { 0: "Claude opens: ship the timer.", 3: "Codex: built. @Muse name it." };
+  await fresh();
+  await say("What do we ship first?");
+  for (let n = 0; n < 4; n++) await wake();
+  const promptsFor = (seat) =>
+    requests.filter((r) => r.seat === seat).map((r) => r.prompt);
+  for (const seat of [0, 1, 2, 3])
+    assert(promptsFor(seat)[0].includes("What do we ship first?"), "desk " + seat);
+  // Everyone after Claude reads Claude's opening.
+  for (const seat of [1, 2, 3])
+    assert(promptsFor(seat)[0].includes("Claude opens: ship the timer."));
+  const shown = () => qs("#messages").textContent;
+  const speakers = () =>
+    new Set(cache.threads.general.feed.map((m) => m.seat).filter((n) => n >= 0));
+  assert.deepEqual([...speakers()].sort(), [0, 3]);
+  assert(shown().includes("Codex: built."));
+  // Quit while two apps still owe a reply. It arrives after reopening.
+  app.window.close();
+  app = run();
+  await wake();
+  assert(shown().includes("What do we ship first?"));
+  collected = ({ seat }) => ({
+    answer: seat === 1 ? "Grok: people want it. @Codex add sound." : "Muse: call it Sunny.",
+  });
+  click("resumeChat");
+  confirm();
+  for (let n = 0; n < 8; n++) {
+    await nextPoll();
+    await wake();
+  }
+  assert.deepEqual([...speakers()].sort(), [0, 1, 2, 3]);
+  for (const text of ["ship the timer", "Codex: built", "people want it", "call it Sunny"])
+    assert(shown().includes(text), text);
+  // Both handoffs gave the named desk a turn that includes the request.
+  const system = cache.threads.general.feed.map((m) => m.text);
+  assert(system.includes("Codex asked Muse to join."));
+  assert(system.includes("Grok Bot asked Codex to join."));
+  assert(promptsFor(3).at(-1).includes("@Codex add sound"));
+  assert(promptsFor(2).at(-1).includes("@Muse name it"));
+  assert(!cache.threads.general.meeting, "the round ends");
+  // A follow-up after another restart still carries all four replies.
+  app.window.close();
+  app = run();
+  await wake();
+  say4 = null;
+  requests.length = 0;
+  await say("@Codex @Claude what is left?");
+  for (let n = 0; n < 4; n++) await wake();
+  assert.deepEqual(requests.map((r) => r.seat), [3, 0]);
+  for (const text of ["ship the timer", "Codex: built", "people want it", "call it Sunny"])
+    assert(requests[0].prompt.includes(text), "follow-up context: " + text);
+  assert.equal(Object.keys(cache.threads).filter((k) => k.startsWith("dm-") && cache.threads[k].feed?.length).length, 0);
+  app.window.close();
+  console.log("PASS: one groupchat message reaches all four desks, with handoffs, late replies and a follow-up after reopening");
 })().catch((e) => {
   console.error(e);
   if (app) console.error(qs("body").textContent.trim().slice(0, 850));
