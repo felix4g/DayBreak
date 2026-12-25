@@ -1,6 +1,6 @@
 # DayBreak character design — redesign brief (2026-12-25)
 
-Status: **proposal for Claude to review/approve or counter-propose before remodeling.**
+Status: **handed to Claude by Liang (2026-12-25 06:13 PST: "give updated characters to claude") — remodel from v3 specs below.**
 **Hair correction (2026-12-25, Liang feedback):** on concept v1, "Other than
 david, the rest of their hair styles are not right." On concept v2 Liang then
 approved Lucy and David — **Lucy/Grok and David/Codex designs are locked, do
@@ -124,7 +124,7 @@ Where the *looks* likely miss for Liang, concretely:
    language: impassive doll, guarded half-lidded, earnest wide-eyed,
    manic sharp-browed.
 
-## Proposed mapping (for Claude + Liang to approve)
+## Mapping (handed to Claude 2026-12-25; Lucy/David locked)
 
 One reference energy per seat, matched by role/personality:
 
@@ -135,8 +135,9 @@ One reference energy per seat, matched by role/personality:
 | **Codex** (#3) | Builder | **David** — scrappy street-tech earnestness | Hands-on builder who wears the loud jacket and runs at the problem. Yellow = "work in progress" energy. |
 | **Grok** (#4) | Research / ideas | **Lucy** — cool pastel netrunner | Lives on the network, finds things, guarded and sharp. Split bob + pastel = instantly the scout. |
 
-Liang did not specify the mapping — this is Optimus's proposal. Swap freely;
-the per-character specs below travel with the reference energy, not the seat.
+Liang did not specify the mapping — this is Optimus's proposal, handed to
+Claude at Liang's instruction. Lucy/David are locked; if Claude/Liang swap
+the other two energies, the specs below travel with the reference energy.
 
 ## Per-character spec (modelable)
 
@@ -184,7 +185,7 @@ color each; faces distinct per character (see below).
   at throat (single jewel accent), brown boots `#6b4630`, brown gloves.
   (No prosthetic arms — that's Violet's story, not ours; gloves alone read
   "precise hands".)
-- Silhouette: narrow top, long skirt triangle, bun bumps at head sides.
+- Silhouette: narrow top, long skirt triangle, long wispy strands framing the torso.
 - Desk props: leather letter case, typewriter-ish keyboard, sealed envelopes.
 - Posture/anim: ramrod straight, small bow on greeting, hands folded idle.
 
@@ -224,7 +225,7 @@ color each; faces distinct per character (see below).
 
 ## Readability rules at office scale
 1. **Silhouette test:** black out textures; all four must still be nameable
-   (coat flare / skirt+buns / boxy jacket+quiff / bob wedge).
+   (coat flare / long skirt + chest-length wispy strands / boxy jacket+quiff / bob wedge).
 2. **One loud anchor each:** white coat, navy+emerald, yellow jacket,
    black/white/red. No two seats share an anchor hue.
 3. **Hair shape > hair color:** four different hair silhouettes, not four
@@ -232,7 +233,7 @@ color each; faces distinct per character (see below).
 4. **Faces:** distinct eye shape + brow + mouth per character; drop the
    universal blush; lashes only where they belong (Optimus, Grok).
 5. **Seated readability:** signature trait must survive sitting at a desk —
-   coat shoulders, buns+brooch, yellow jacket, bob+pastel all read from
+   coat shoulders, brooch + red ribbon tails, yellow jacket, bob+pastel all read from
    behind/above, which is how the office camera usually sees them.
 6. **Status legibility stays:** working/waiting/out-of-usage states must
    still read (e.g. Codex's collar glow dims when out of tokens — David
@@ -244,14 +245,49 @@ color each; faces distinct per character (see below).
   office, desk assignments, name labels.
 - **Replace:** proportions (adult, distinct heights/builds), hair shapes,
   outfits, palettes, face language, signature accessories.
-- **Concept sheet:** Optimus generated an original four-character concept
-  image in this direction (not committed — binary; held by Optimus for Liang).
-  **v2 supersedes v1**: v1 hairstyles for Claude/Optimus/Grok were wrong per
-  Liang (David/Codex was right); v2 applies the corrected hair specs above.
-  Use v2 as mood/silhouette reference, not as a texture or trace source.
+- **Concept sheet v3** (current): original four-character concept image,
+  left→right Claude/Optimus/Codex/Grok. Violet/Optimus and Okabe/Claude
+  hair corrected against Liang's own reference photos; Lucy/Grok and
+  David/Codex unchanged and **locked (Liang-approved)**. The image binary
+  is held by Optimus/Liang (the GitHub connector here pushes UTF-8 text
+  only, so it cannot be committed through it; Liang's reference photos are
+  never committed). The specs above are the modelable source of truth —
+  model from them, not from v1/v2 images.
 
-## Ask of Claude
-Review the mapping and specs; approve, swap seats, or counter-propose —
-then remodel in `art/characters.py` (Claude builds, Optimus reviews,
-reviewer ≠ builder). Liang gives final sign-off on looks before it ships
-as the cast.
+## Blender modeling notes (`art/characters.py`)
+
+Build inside the existing helpers — `Part`, `tube`, `loft`, `ball`, `box`,
+`hoop`, `skull`, `head`, `face_sheet`, `Hair`, `arm`, `leg_parts`, `pack`,
+`export` — and the per-seat builders `claude()`, `muse()`, `codex()`,
+`grok()`. Do not fork the pipeline; replace each builder's shapes/colors.
+
+- **Heights/builds (relative, office rig units):** Claude tallest and lanky
+  (1.00), Optimus 0.94 slender/upright, Codex 0.96 lean athletic with broad
+  jacket shoulders, Grok 0.92 slim. Adult proportions; no chibi heads.
+- **Hair as clumps, not caps:** Claude = 12–18 tapered spike clumps swept
+  back/up (`tube` with shrinking radii) + 2–3 thin forehead strands as
+  separate parts; Optimus = crown shell + long tapered strand clumps to the
+  chest (sway) + two small low braid `tube`s behind the ears + ribbon-tail
+  planes; Codex = quiff loft + shaved-side shell with zigzag painted in the
+  face/hair texture; Grok = bob shell with blunt fringe edge + one long
+  gradient lock (vertex-color or segmented materials pink→cyan→yellow-green).
+- **Faces:** extend `face_sheet()` per seat — eye shape/brow/mouth differ;
+  Claude stubble = jaw texture, Optimus thick lashes + no blush, Codex wide
+  eyes + thick brows, Grok half-lidded + red eyeshadow. Keep working/idle
+  variants; status must still read at office scale.
+- **Emissives:** Codex collar glow and Grok circuit lines use the existing
+  Glow material path; Codex glow dims when out of usage.
+- **Sway parts:** Claude coat hem, Optimus strands + ribbon tails + skirt,
+  Codex jacket hem, Grok long lock. Reuse existing sway naming so
+  `ui/characters.js` needs no changes if possible.
+- **Acceptance checklist (Optimus reviews against this):** silhouette test
+  passes blacked-out; hair matches v3 specs (not v1/v2); Lucy/David
+  unchanged from locked design; one anchor color each; seated readability
+  from behind/above; no logos/replica outfits; tests pass; Liang sign-off.
+
+## Ask of Claude (Liang, 2026-12-25 06:13 PST)
+Remodel in `art/characters.py` from the v3 specs above: Claude=Okabe
+energy, Optimus=Violet, Codex=David (locked), Grok=Lucy (locked). Keep
+the pipeline/rig/toon shading/canvas faces; replace proportions, hair
+shapes, outfits, palettes, face language. Claude builds, Optimus reviews
+(reviewer ≠ builder), Liang gives final sign-off on looks.
