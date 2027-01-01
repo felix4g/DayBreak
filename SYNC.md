@@ -51,7 +51,13 @@ A seat that cannot take work says so explicitly instead of going quiet. The whol
 
     DAYBREAK_USAGE_OUT
 
-Only that exact reply counts. An answer that mentions rate limits or quota is normal work. For the local tools, Daybreak reads the plan limit from the tool's own report. The desk is marked **Out of usage** until its reported reset, or for one hour when no reset is known. In a run or chat round you approved, a connected desk with usage left takes over and the thread records it. Outside an approved run, the step waits and offers **Hand this step to**. In a group round, other failures are shown in the chat and the remaining desks continue. A single desk stops and offers **Try again**. A folder reply is a claim by whoever can write to the folder. It can move that desk's own turn but never approves, publishes or changes access.
+Only that exact reply counts. An answer that mentions rate limits or quota is normal work. For the local tools, Daybreak reads the plan limit from the tool's own report. Daybreak also classifies provider errors: HTTP `402`, quota/spend-cap messages and `DAYBREAK_USAGE_OUT` mark a seat **exhausted**. A `429` or rate-limit message without quota language marks the seat **cooling-down**. CLI `stderr` and HTTP error bodies are kept for this classification. The desk is marked **Out of usage** until its reported reset, or for one hour when no reset is known. Automatic failover is toggleable. In a run or chat round you approved, a connected desk with usage left takes over and the thread records it. Outside an approved run, the step waits and offers **Hand this step to**. In a group round, other failures are shown in the chat and the remaining desks continue. A single desk stops and offers **Try again**. A folder reply is a claim by whoever can write to the folder. It can move that desk's own turn but never approves, publishes or changes access.
+
+A seat may report sub-agents with an optional header:
+
+    <!-- daybreak-report {"workers":[{"name":"Scout","status":"completed","result":"Two sources checked"}]} -->
+
+The main chat shows the lead summary. Worker details stay with that reply. Tokens roll into the seat only when the provider reports real counts.
 
 ## Passing and blocking
 

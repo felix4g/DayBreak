@@ -88,3 +88,18 @@ export const subTeams = [
   ["Designer", "Producer"],
   ["Builder", "Tester"],
 ];
+const PROVIDER = [
+  { provider: "anthropic", model: "claude-code" },
+  { provider: "xai", model: "grok-bot" },
+  { provider: "meta", model: "muse" },
+  { provider: "openai", model: "codex" },
+];
+export function stampFor(seat) {
+  return { seat, ...(PROVIDER[seat] || { provider: "unknown", model: "unknown" }) };
+}
+export function independentOf(authorSeat, candidateSeat) {
+  if (authorSeat === candidateSeat) return false;
+  const a = stampFor(authorSeat),
+    b = stampFor(candidateSeat);
+  return !(a.provider === b.provider && a.model === b.model);
+}

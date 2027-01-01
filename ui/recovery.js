@@ -67,5 +67,6 @@ export function prepareRestore(snapshot, current) {
     draft: typeof next.draft === "string" ? next.draft : "",
     chatOpen: next.chatOpen !== false,
     boardHidden: next.boardHidden === true,
+    failoverOn: current.failoverOn,
   };
 }

@@ -21,7 +21,10 @@ import {
   planLimits,
   currentLimits,
   subTeams,
+  independentOf,
 } from "./routing.js";
+import { classifyFailure } from "./capacity.js";
+import { leadSummary, activeWorkers } from "./report.js";
 import {
   INVITES,
   startRound,
@@ -154,6 +157,9 @@ let checks = initial.checks || {};
 // Plan usage a folder app reported about itself. Shown until its reset time.
 let plans = initial.plans || {};
 let boardHidden = initial.boardHidden === true;
+let failoverOn = initial.failoverOn !== false;
+let health = {};
+const workers = [null, null, null, null];
 const number = (n) => (n == null ? "—" : n.toLocaleString());
 function logReply(seat, source, mode, usage, stage, pid) {
   if (route(seat) === "cli") setTimeout(refreshLimits, 0);
@@ -507,7 +513,9 @@ function usageView(scope = "all") {
       number(usageTotal(rows)) +
       '</span> measured tokens</strong><small>' +
       (missing ? missing + (missing === 1 ? " reply" : " replies") + " without counts" : "Updates as replies arrive") +
-      '</small></div><div class="meter-grid">' +
+      '</small></div><label class="detail"><input type="checkbox" id="failover"' +
+      (failoverOn ? " checked" : "") +
+      "> Automatic failover</label><div class=\"meter-grid\">" +
       rows.map(card).join("") +
       "</div></section>" +
       '<p class="detail">Totals include replies on this Mac with reported counts. A dash means no count was supplied. Remaining plan percentages are separate and may include activity outside Daybreak.</p>' +
@@ -725,6 +733,7 @@ function statuses() {
     pin.classList.toggle("busy", c === "busy");
     office?.active(i, c === "busy" || s === "Waiting");
   });
+  office?.helpers(workers.map((list) => list?.length || 0));
 }
 import {
   roles,
@@ -783,6 +792,7 @@ function workspace() {
     boardHidden,
     plans,
     agreed: [...agreed],
+    failoverOn,
   };
 }
 let restoring = false,
@@ -1434,8 +1444,8 @@ function settleReviewer(p) {
   const built = deskOf(p.tasks[3]);
   if (p.tasks[4].answer || deskOf(p.tasks[4]) !== built) return;
   const to =
-    cover(built, { modes: modes(), limits }) ??
-    [0, 3, 1, 2].find((i) => i !== built);
+    cover(built, { modes: modes(), limits, avoid: [built] }) ??
+    [0, 3, 1, 2].find((i) => i !== built && independentOf(built, i));
   handOver(p, 4, to, "The builder does not review its own work.");
 }
 function finish(p, i, value, source, usage = null, mode = "manual") {
@@ -1915,6 +1925,11 @@ function receive(i, answer) {
     plans[i] = { ...r.plan, at: Date.now() };
     applyLimits();
   }
+  if (r.report) {
+    workers[i] = activeWorkers(r.report);
+    r.answer = leadSummary(r.answer, r.report);
+    r.report = r.report;
+  } else workers[i] = null;
   return r;
 }
 function markSpent(i) {
@@ -2088,7 +2103,7 @@ function chooseDesk(p, i) {
     const why =
       roles[now] +
       (connected(now) ? " is out of plan usage." : " isn’t connected.");
-    if (automation !== p.id)
+    if (automation !== p.id || !failoverOn)
       return (
         why +
         (connected(now) ? " Hand" : " Connect it, or hand") +
@@ -2164,12 +2179,16 @@ async function dispatch(i) {
         "No usable reply. Check the connection and try again.",
       );
   } catch (e) {
-    if (limited(e)) {
+    const classified = classifyFailure({ message: e.message || String(e) });
+    if (limited(e) || classified.kind === "exhausted") {
       markSpent(n);
-      if (automation === p.id) again = true;
+      if (automation === p.id && failoverOn) again = true;
       else
         t.error =
           roles[n] + " is out of plan usage. Hand this step to another desk.";
+    } else if (classified.kind === "rate-limit") {
+      health[n] = classified;
+      t.error = roles[n] + " is cooling down after a rate limit. Try again shortly.";
     } else {
       t.error = e.message;
       resetRun();
@@ -2324,6 +2343,12 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "brief") {
     draft = e.target.value;
     saveDraft();
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "failover") {
+    failoverOn = e.target.checked;
+    persist();
   }
 });
 const groupRound = () => teamRoom().meeting?.target === "team";
@@ -3064,7 +3089,17 @@ function acceptChat(room, m, turn, answer, mode, usage) {
   const i = turn.seat,
     source = mode === "folder" ? "Folder reply" : modeLabel(i);
   if (passed(answer)) append(room, -2, roles[i] + " had nothing to add.");
-  else append(room, i, answer.trim(), source, [turn.by ?? -1]);
+  else
+    append(
+      room,
+      i,
+      answer.trim() +
+        (workers[i]?.length
+          ? "\n\n" + workers[i].map((w) => w.name + ": " + w.result).join("\n")
+          : ""),
+      source,
+      [turn.by ?? -1],
+    );
   const said = passed(answer) ? null : room.feed.at(-1);
   logReply(
     i,
@@ -3108,6 +3143,7 @@ function acceptChat(room, m, turn, answer, mode, usage) {
   return true;
 }
 function coverTurn(room, turn, reason, to) {
+  if (to == null && !failoverOn) return false;
   const from = turn.seat;
   to ??= cover(from, {
     modes: modes(),
@@ -3250,8 +3286,12 @@ async function runTurn(room, m, turn) {
   } catch (e) {
     requeue(turn);
     // The next pass hands the turn to a desk that has usage left.
-    if (limited(e)) markSpent(seat);
-    else {
+    const classified = classifyFailure({ message: e.message || String(e) });
+    if (limited(e) || classified.kind === "exhausted") markSpent(seat);
+    else if (classified.kind === "rate-limit") {
+      health[seat] = classified;
+      append(room, -2, roles[seat] + " is cooling down after a rate limit.");
+    } else {
       const why = e.message || "Check this connection.";
       checks[seat] = {
         connection: identity(seat),

@@ -651,6 +651,29 @@ test("desks working side by side are told whose replies are still coming", () =>
   assert.doesNotMatch(agenda(null, [], named, named.turns[1]), /Working on this same/);
 });
 
+test("classified errors keep a 429 cooling down and a quota stop exhausted", async () => {
+  const { classifyFailure } = await import("../ui/capacity.js");
+  assert.equal(classifyFailure({ status: 429, message: "rate limited" }).state, "cooling-down");
+  assert.equal(classifyFailure({ status: 402, message: "payment required" }).state, "exhausted");
+  assert.equal(classifyFailure({ message: "DAYBREAK_USAGE_OUT" }).state, "exhausted");
+});
+test("a reviewer stays off the builder's own provider and model", async () => {
+  const { independentOf } = await import("../ui/routing.js");
+  assert.equal(independentOf(3, 3), false);
+  assert.equal(independentOf(3, 0), true);
+});
+test("sub-agent report headers stay out of the visible reply", () => {
+  const r = unpackReply(
+    '<!-- daybreak-report {"workers":[{"name":"Scout","status":"completed","result":"Checked"}]} -->\nLead summary',
+  );
+  assert.equal(r.answer, "Lead summary");
+  assert.equal(r.report.workers[0].name, "Scout");
+});
+test("native stream helpers stay inside the CocoaAPI NSString subset", () => {
+  assert.doesNotMatch(native, /substringFromIndex:|rangeOfString:|containsString:|NSNotFound/);
+  assert.match(native, /static void emitStream/);
+  assert.match(native, /daybreak-complete/);
+});
 test("a local plan reading expires even when no newer one arrives", () => {
   const at = 1_800_000_000,
     ms = at * 1000,

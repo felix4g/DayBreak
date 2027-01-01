@@ -1,3 +1,4 @@
+import { unpackHeaders } from "./report.js";
 // A Daybreak request can contain several provider turns. Cached input is
 // already part of the Codex total but reported separately by Claude Code.
 const valid = (x) => Number.isSafeInteger(x) && x >= 0;
@@ -67,20 +68,33 @@ export function unpackReply(answer) {
   // A sync client may attach real usage from a provider response. Never
   // ask a model to guess or estimate these values from character lengths.
   const split = answer.match(/^<!-- daybreak-usage (.{1,512}) -->\r?\n/);
-  if (!split) return { answer, usage: null };
+  const rest = unpackHeaders(split ? answer.slice(split[0].length) : answer);
+  if (!split)
+    return {
+      answer: rest.answer,
+      usage: null,
+      report: rest.report,
+      complete: rest.complete,
+    };
   // A reserved header is never part of a challenge response or routing
   // command. Partial reports must not prevent an exact reply from matching.
-  const body = answer.slice(split[0].length);
   try {
     const usage = JSON.parse(split[1]);
     const tokens = countTokens(-1, "folder", usage),
       plan = planUsage(usage);
     return {
-      answer: body,
+      answer: rest.answer,
       usage: tokens ? usage : null,
+      report: rest.report,
+      complete: rest.complete,
       ...(plan && { plan }),
     };
   } catch {
-    return { answer: body, usage: null };
+    return {
+      answer: rest.answer,
+      usage: null,
+      report: rest.report,
+      complete: rest.complete,
+    };
   }
 }

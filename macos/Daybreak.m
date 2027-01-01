@@ -15,10 +15,35 @@ static NSString *str(id x) {return [x isKindOfClass:[NSString class]]?x:@"";}
 static NSString *join(NSString *dir,NSString *name){return [dir stringByAppendingPathComponent:name];}
 static NSData *bytes(NSString *s){return [s dataUsingEncoding:utf8];}
 static NSString *readText(NSData *data){return data?[[NSString alloc]initWithData:data encoding:utf8]:nil;}
+static BOOL hasText(NSString *s,const char *needle){return s.length && s.UTF8String && needle && strstr(s.UTF8String,needle);}
+static NSUInteger textBytes(NSString *s){return s.UTF8String?(NSUInteger)strlen(s.UTF8String):0;}
+static NSString *textFromByte(NSString *s,NSUInteger start){
+    const char *u=s.UTF8String;NSUInteger n=textBytes(s);
+    if(!u||start>=n)return @"";
+    return [NSString stringWithUTF8String:u+start]?:@"";
+}
+static NSString *clipText(NSString *s,NSUInteger maxBytes){
+    const char *u=s.UTF8String;NSUInteger n=textBytes(s);
+    if(!u||n<=maxBytes)return s?:@"";
+    char *buf=malloc(maxBytes+1);if(!buf)return s;
+    memcpy(buf,u,maxBytes);buf[maxBytes]=0;
+    NSString *out=[NSString stringWithUTF8String:buf];free(buf);
+    return out?:s;
+}
 static NSFileManager *files(void){return [NSFileManager defaultManager];}
 static NSString *key(NSString *purpose, NSInteger n){return [NSString stringWithFormat:@"%@-%ld",purpose,(long)n];}
 static NSData *encode(id x){return [NSJSONSerialization dataWithJSONObject:x options:0 error:NULL];}
 static id decode(NSData *data){return data?[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]:nil;}
+static void emitStream(NSInteger seat,NSString *chunk,BOOL isErr){
+    if(!office||!chunk.length)return;
+    NSDictionary *payload=@{@"seat":@(seat),@"chunk":chunk,@"stderr":@(isErr)};
+    NSString *json=readText(encode(payload));
+    if(!json.length)return;
+    NSString *js=[NSString stringWithFormat:@"window.daybreakStream&&window.daybreakStream(%@)",json];
+    dispatch_async(dispatch_get_main_queue(),^{
+        [office evaluateJavaScript:js completionHandler:nil];
+    });
+}
 #include "Recovery.h"
 static NSString *env(NSString *k){return [NSProcessInfo processInfo].environment[k];}
 static void warning(NSString *title,NSString *note){
@@ -154,7 +179,16 @@ static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *acces
         if(!launched){*err=@"Could not launch the tool. Check the installation and sign in.";return nil;}
         if(!probe)@synchronized(stamps){working[n]=cli;}
         int remaining=probe?120:shared?18000:3000;
-        while(cli.isRunning && remaining-->0) usleep(100000);
+        NSUInteger seenOut=0, seenErr=0;
+        while(cli.isRunning && remaining-->0){
+            if(!probe){
+                NSString *outNow=readText([NSData dataWithContentsOfFile:dest])?:@"";
+                NSString *errNow=readText([NSData dataWithContentsOfFile:problems])?:@"";
+                if(textBytes(outNow)>seenOut){emitStream(n,clipText(textFromByte(outNow,seenOut),4000),NO);seenOut=textBytes(outNow);}
+                if(textBytes(errNow)>seenErr){emitStream(n,clipText(textFromByte(errNow,seenErr),2000),YES);seenErr=textBytes(errNow);}
+            }
+            usleep(100000);
+        }
         if(cli.isRunning){
             stopTask(cli);*err=@"The tool took too long to reply. Try again.";return nil;
         }
@@ -384,7 +418,21 @@ static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
     if(fstat(fd,&statbuf)!=0 || !S_ISREG(statbuf.st_mode) || statbuf.st_size>256000){close(fd);*error=@"The reply must be a plain text file under 256 KB.";return nil;}
     NSString *stamp=[NSString stringWithFormat:@"%lld:%ld:%ld",(long long)statbuf.st_size,(long)statbuf.st_mtimespec.tv_sec,statbuf.st_mtimespec.tv_nsec];
     @synchronized(stamps){
-        if(![stamp isEqualToString:stamps[path]]){stamps[path]=stamp;close(fd);return [NSDictionary dictionary];}
+        if(![stamp isEqualToString:stamps[path]]){
+            stamps[path]=stamp;
+            // A finished reply can carry a completion marker. Read it now
+            // instead of waiting for a second identical stamp.
+            size_t peek=(size_t)statbuf.st_size;char *tmp=malloc(peek+1);
+            if(tmp){
+                ssize_t got=read(fd,tmp,peek);close(fd);
+                NSString *early=got==(ssize_t)peek?readText([NSData dataWithBytes:tmp length:peek]):nil;
+                free(tmp);
+                if(hasText(early,"<!-- daybreak-complete -->") && early.length<=64000)
+                    return @{@"answer":early};
+                return [NSDictionary dictionary];
+            }
+            close(fd);return [NSDictionary dictionary];
+        }
     }
     size_t size=(size_t)statbuf.st_size;char *buf=malloc(size+1);if(!buf){close(fd);*error=@"Could not read the reply.";return nil;}
     ssize_t length=read(fd,buf,size);close(fd);

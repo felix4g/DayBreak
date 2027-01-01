@@ -11,7 +11,7 @@ A clean, reusable, direction-agnostic multi-AI boilerplate and infrastructure ba
 
 Authority (approved by Liang, CEO, 2026-12-25): Liang is above all — direction, budget, final approval. Among the AI seats: 1. Claude (plans + reviews; gatekeeper) · 2. Optimus/Muse (coordinator/chief of staff) · 3. Codex (builder) · 4. Grok Bot (research/ideas; approves nothing). The reviewer is never the builder.
 
-The native Objective-C backend lives in [macos/Daybreak.m](macos/Daybreak.m). The UI and 3D scene live in [ui](ui). WebKit loads a self-contained page. No web server or Daybreak account is required. Daybreak never silently substitutes another model: rerouting happens only inside a run the founder approved, and every handoff is announced in the groupchat.
+The native Objective-C backend lives in [macos/Daybreak.m](macos/Daybreak.m). The UI and 3D scene live in [ui](ui). WebKit loads a self-contained page. No web server or Daybreak account is required. Daybreak never silently substitutes another model: rerouting happens only inside a run the founder approved, and every handoff is announced in the groupchat. The reusable company charter is [BRIEF.md](BRIEF.md); domain presets live in [presets/](presets/README.md). Automatic failover is a visible toggle. A transient `429` cools a seat down; quota, spend-cap, `402` and an exact `DAYBREAK_USAGE_OUT` line mark it exhausted.
 
 ## Run on a Mac
 
