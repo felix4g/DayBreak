@@ -10,6 +10,10 @@
   box-sizing: border-box;
 }
 :root {
+  --face0: url(./cast/0.webp);
+  --face1: url(./cast/1.webp);
+  --face2: url(./cast/2.webp);
+  --face3: url(./cast/3.webp);
   font-family: DM, system-ui, sans-serif;
   color: #232533;
   --ink: #232533;
@@ -448,11 +452,7 @@ body.zoom {
   display: block;
   flex: none;
   border-radius: 15px;
-  overflow: hidden;
-}
-.portrait svg {
-  width: 100%;
-  height: 100%;
+  background: var(--face) center / cover;
 }
 .tag {
   flex: none;
@@ -645,7 +645,7 @@ dialog::backdrop {
 .task small {
   font-size: 12px;
 }
-.task svg:not(.portrait svg) {
+.task svg {
   width: 16px;
   height: 16px;
 }
@@ -1018,6 +1018,24 @@ body:has(dialog[open]) {
 #roomList button:hover {
   color: #fff;
 }
+#tokenToday {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--wash);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.usageSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.usageSummary small { font-size: 12px; }
 .meter-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1197,6 +1215,12 @@ body:has(dialog[open]) {
   -webkit-user-select: text;
   margin: 4px 0;
 }
+.bubble.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
 .bulletin {
   border-radius: 9px;
   padding: 9px 12px;
@@ -1235,7 +1259,7 @@ body:has(dialog[open]) {
   gap: 9px;
   border-radius: 14px;
 }
-.driveSetup button {
+.driveSetup button.secondary {
   background: #fff;
 }
 
@@ -1260,7 +1284,7 @@ body:has(dialog[open]) {
 }
 #chatPeople {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   padding: 12px 14px 10px;
   gap: 6px;
   border-bottom: 1px solid var(--line);
@@ -1356,8 +1380,7 @@ body:has(dialog[open]) {
     gap: 2px;
   }
   #chatPeople button {
-    display: flex;
-    justify-content: center;
+    gap: 2px;
     padding: 5px 1px;
   }
   #chatPeople .portrait {
@@ -1411,7 +1434,7 @@ body:has(dialog[open]) {
 }
 
 /* One-window groupchat: seat status, usage, sub-agent teams, approvals */
-#chatPeople .seatCard { align-content: start; }
+#chatPeople .seatCard { align-content: start; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 #chatPeople .seatCard small { font-size: 10px; color: var(--muted); line-height: 1.35; }
 #chatPeople .seatCard .seatStatus { font-weight: 600; }
 #chatPeople .seatCard .seatStatus.ok { color: #1c8a64; }
@@ -1422,9 +1445,188 @@ body:has(dialog[open]) {
 #approvalBar[hidden] { display: none; }
 #approvalBar small { color: var(--muted); }
 .wideChat #chatPeople .seatCard { flex-direction: column; }
-.workerDrawer { font-size: 11px; color: var(--muted); padding: 2px 10px; }
-.bulletin.failover { background: #fff4e8; color: #8a3d12; font-weight: 600; }
-.workers { margin: 6px 0; font-size: 12px; }
-.stream { font: 11px/1.4 ui-monospace, monospace; color: var(--muted); max-height: 4.5em; overflow: auto; }
-.failoverToggle, .budgetRow { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.turn {
+  display: grid;
+  gap: 6px;
+}
+.turn + .turn {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+#round {
+  max-height: 32vh;
+  overflow: auto;
+}
+#round > .actions {
+  align-items: center;
+}
+.presets {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#chatPeople .badge {
+  position: absolute;
+  top: 3px;
+  right: 8px;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+}
+.teamIcon {
+  width: 33px;
+  height: 33px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--wash);
+}
+#mentions {
+  gap: 1px;
+}
+#mentions[hidden] {
+  display: none;
+}
+#mentions button {
+  padding: 4px 6px;
+  border-radius: 9px;
+}
+#mentions [aria-pressed="true"] {
+  background: var(--wash);
+}
+#live {
+  position: absolute;
+  left: 21px;
+  bottom: 21px;
+  width: 268px;
+  max-height: calc(100% - 330px);
+  overflow: auto;
+  padding: 5px;
+}
+#live button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13px;
+}
+#live .liveHead small {
+  flex: 1;
+  color: #d5d3ea;
+}
+#live .liveDesk span {
+  flex: 1;
+  min-width: 0;
+}
+#live .liveDesk b,
+#live .liveDesk span small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#live small,
+#live time {
+  color: #c6c4da;
+  font-size: 11.5px;
+  font-weight: 450;
+}
+#live .liveDesk > i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8d8ca3;
+}
+#live .liveDesk > i.busy {
+  background: #62e39c;
+  box-shadow: 0 0 0 4px #62e39c33;
+}
+#live .liveDesk > i.now {
+  background: #ffd372;
+}
+#live .liveDesk > i.warn {
+  background: #ff9a6b;
+}
+#live em {
+  flex: none;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 12px;
+  text-align: right;
+  color: #e3e1f3;
+}
+#live em small {
+  display: block;
+}
+#live em.busy {
+  color: #8df0b8;
+}
+#live em.now {
+  color: #ffdf95;
+}
+#live em.warn {
+  color: #ffb795;
+}
+.liveTalk {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid #ffffff24;
+}
+.liveTalk > strong,
+.liveTalk > small {
+  display: block;
+  padding: 0 9px 3px;
+  font-size: 12px;
+}
+#live .liveTalk button {
+  justify-content: space-between;
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+.message .to {
+  color: var(--muted, #6d6c80);
+  font-weight: 500;
+}
+@media (max-width: 680px) {
+  #live {
+    left: 10px;
+    width: 218px;
+  }
+}
 
+#setupBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 19px;
+  background: #fff4e5;
+  color: #6b4413;
+  font-size: 13px;
+}
+#setupBar[hidden] {
+  display: none;
+}
+
+#failover {
+  margin: 8px 0;
+}
+.workers {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted, #667);
+}
+
+/* Keep the view controls clear of the team board on smaller windows. */
+@media (min-width: 681px) and (max-width: 1180px) {
+  .dock {
+    left: auto;
+    right: 74px;
+    transform: none;
+  }
+}

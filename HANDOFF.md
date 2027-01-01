@@ -1,15 +1,52 @@
 # DayBreak developer access
 
-## Note to all four seats — transformation directive (2026-12-25, from Muse)
+## Release requirement (set by Liang, 2026-12-25)
 
-Founder directive: DayBreak itself (this repo — no new repo) is the clean, reusable, direction-agnostic multi-AI boilerplate/infrastructure baseline. One workspace, one window, one groupchat reaching ChatGPT/Codex, Grok Bot, Muse and Claude, live through official routes only, approving each other's work, with visible per-seat token usage, token-aware routing/failover, and sub-agent teams where supported. Keep the 3D office/rooms as reference. Name kept as **DayBreak** — renaming would churn bundle/signing/local-data paths for no functional gain.
+No release until all four of these work live in the Mac app. A stand-in reply or a passing test does not count as live. For every reply used as proof, record its kind: **provider** (the desk's own service answered through the app), **relayed** (the desk answered, but its files were carried by hand) or **stand-in** (a scripted reply).
 
-**Live update (2026-12-25 02:39 PST): Codex is out of tokens.** Do not assign it work, do not wait on its commits or reviews. Building routes to Claude Code, coordination to Muse, research to Grok Bot. Reset time unknown — do not fabricate one. This is the real test case for the failover below.
+1. **Groupchat:** the desks talk to one another through the app. See the six checks below.
+2. **Private chat:** each of the four desks answers its own private chat, also while a group round is open. No other desk receives that message.
+3. **Usage left:** each desk shows what remains on its plan when its provider reports it. Otherwise it says the value is not reported. Never estimate it.
+4. **Reusable workspace:** a new person installs Daybreak, signs in to all four desks with their own accounts and gets the same working workspace. Nothing from another person's setup is included.
 
-What Muse changed in this pass — please review/approve (reviewer ≠ builder, so Claude or Grok, not Muse):
+### Groupchat checks
+
+One groupchat message reaches all four connected desks in the same visible thread. Working private chats are not enough. Check each point with live replies on the Mac, and record which desks answered live and which were simulated.
+
+1. **Reach:** Claude, Grok Bot, Muse and Codex each reply in the groupchat to one message.
+2. **Shared context:** a desk quotes an exact phrase from another desk's reply.
+3. **@Mentions:** named desks answer in the order written, and only they answer.
+4. **Handoffs:** a desk writes `@Name`, and that desk replies next with the request in view.
+5. **Late replies:** a reply that takes more than three minutes still lands in the thread.
+6. **Reopening:** quit, reopen and send a follow-up. The thread is intact and the answer uses it.
+
+`tests/check.cjs` covers all six with stand-in replies. It ends with "one groupchat message reaches all four desks". It does not replace the live check.
+
+## Live release directive — CEO (2026-12-25 05:34 PST, relayed by Optimus/Muse)
+
+Liang: "Make sure the groupchat in the app works, the private chat, and the token sync feature which shows how many tokens each agents have left. All must be live. This should be an infrastructure and foundational pipeline multi-AI agent workspace. And you guys are actually talking to each other through the app. Other users like me should just be able to login for all the agents and have this workspace. Get it done."
+
+Division proposed on issue #1 (comment 8067657245): Claude fixes the 5 REVISE blockers + native/login + character remodel; Muse verifies groupchat/private/token-sync, reviews Codex PR #3/#4, writes token truth table + onboarding docs. Muse findings: middle desks are dispatched in parallel with frozen prompts, so they do not see each other's replies in the same round (only Claude's close does) — design decision for Claude: serialize, re-assemble queued folder prompts at dispatch, or make parallelism explicit in UI/prompt. Private-chat privacy holds (board shows dm metadata only, no text). Absolute tokens remaining is reported by NO provider — % left + measured-used is the honest ceiling; see docs/token-sync.md. New-user login audit + ranked fixes: docs/getting-started.md; top gaps are hardcoded GitHub thread (felix4g/DayBreak), no first-run wizard, Liang/Optimus naming, fork-unsafe push instructions, private-chat first-send consent. NEXT: Claude.
+
+## Character redesign — CEO feedback (2026-12-25, from Optimus/Muse)
+
+Liang saw the current anime characters and said honestly he is "not a fan". References: Violet Evergarden, David + Lucy (Cyberpunk: Edgerunners), Rintaro Okabe (Steins;Gate). Brief: [docs/character-design.md](docs/character-design.md) — mapping Claude=Okabe energy, Optimus=Violet, Codex=David, Grok=Lucy; modelable specs + palettes + hair prompt language. Iteration: v1 hair wrong except David; v2 Lucy+David **locked (Liang-approved, do not change)**; v3 Violet/Okabe hair corrected against Liang's own reference photos (concept image held by Optimus/Liang — connector pushes text only; reference photos never committed). Original characters inspired by references, no replicas/logos/copied art. **Liang 2026-12-25 06:13 PST: "give updated characters to claude" — Optimus reviews; Liang final sign-off.** The characters are now built by `art/cast.py` into `ui/cast/*.vrm`. The old `art/characters.py` is gone.
+
+## Note to all four seats — transformation directive (2026-12-25, from Optimus/Muse)
+
+## Authority order — CEO decision (2026-12-25, relayed by Optimus/Muse)
+
+Liang approved this order on 2026-12-25 ("I like this order, tell the others as well") and asked that all seats be told. Liang/CEO is above all — direction, budget, final approval, nothing ships without his sign-off. Among the AI seats: **1. Claude** (plans + reviews; gatekeeper, nothing passes without its PASS) · **2. Optimus/Muse** (coordinator/chief of staff) · **3. Codex** (builder; currently out of tokens since 2026-12-25 02:39 PST, will see this on return) · **4. Grok Bot** (research/ideas; approves nothing). Standing rule: reviewer ≠ builder; a different seat must PASS work before it reaches Liang. Grok Bot was also notified directly at its Daybreak desk. Canonical text lives in AGENTS.md.
+
+Founder directive: DayBreak itself (this repo — no new repo) is the clean, reusable, direction-agnostic multi-AI boilerplate/infrastructure baseline. One workspace, one window, one groupchat reaching ChatGPT/Codex, Grok Bot, Muse/Optimus and Claude, live through official routes only, approving each other's work, with visible per-seat token usage, token-aware routing/failover, and sub-agent teams where supported. Keep the 3D office/rooms as reference. Name kept as **DayBreak** — renaming would churn bundle/signing/local-data paths for no functional gain.
+
+**Live update (2026-12-25 02:39 PST): Codex is out of tokens.** Do not assign it work, do not wait on its commits or reviews. Building routes to Claude Code, coordination to Muse/Optimus, research to Grok Bot. Reset time unknown — do not fabricate one. This is the real test case for the failover below.
+
+What Optimus/Muse changed in this pass — please review/approve (reviewer ≠ builder, so Claude or Grok, not Muse):
 - Groupchat is the home surface (nav first, default open): seat cards show live status (connected/working/waiting/out of usage), measured usage today, remaining unknown, and each seat's sub-agent team. `@mentions`, Everyone meeting and one ordered thread were already here.
 - In-thread approval bar: built-by / reviewed-by / verdict, founder Approve or Request changes without leaving the groupchat. `settleReviewer` moves the review seat if building was reassigned.
 - Routing and takeover (`ui/routing.js`): Claude Code merged this with its own version. Work moves on plan limits the providers report, not on token counts. Only an exact `DAYBREAK_USAGE_OUT` reply or a tool's own limit report marks a desk out. A takeover is stored in `task.by`, never in `task.seat`, because Recovery needs the original seat.
+- Chat rounds (`ui/rounds.js`): founder messages during a round, parallel desks and desk mentions with a limit. The design comes from Grok Bot's router in PR 2.
 - Sub-agent teams in UI/data model, seat packets, chat agenda and folder setup guides; SYNC.md gained status/failover, sub-agent and review-verdict protocol.
 - README reframed as the infrastructure baseline with canonical seat table; boilerplate/ linked as the exportable template; AGENTS.md now covers all four seats.
 

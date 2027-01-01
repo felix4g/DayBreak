@@ -114,10 +114,10 @@ static NSDictionary *capacity(void){
 static BOOL limitText(NSString *text){
     NSString *s=text.lowercaseString;const char *c=s.UTF8String;
     return c&&(strstr(c,"hit your limit")||strstr(c,"usage limit")||strstr(c,"session limit")||strstr(c,"weekly limit")||
-        strstr(c,"spend limit")||strstr(c,"usage_limit_reached")||strstr(c,"usagelimitexceeded"));
+        strstr(c,"spend limit")||strstr(c,"out of credits")||strstr(c,"usage_limit_reached")||strstr(c,"usagelimitexceeded"));
 }
 static NSString *limitError(NSInteger n){
     NSDictionary *known=savedLimits(n);
     if(![known[@"limited"] boolValue])saveLimits(n,known[@"windows"],YES,nil);
-    return [NSString stringWithFormat:@"Limit reached. %@ has no plan usage left right now. Another desk can take this over.",n==0?@"Claude Code":@"Codex"];
+    return [NSString stringWithFormat:@"Limit reached. %@ has no plan usage left right now. Another desk can take this over.",toolName(n)];
 }

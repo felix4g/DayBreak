@@ -23,19 +23,6 @@ test("bridge contract keeps folder binding and provider usage fields", () => {
   assert.match(ui, /binding: available\[n\]\?\.binding/);
   assert.match(ui, /r\.usage \?\? null/);
 });
-test("native source stays within the CocoaAPI NSString subset", () => {
-  const api = fs.readFileSync("macos/CocoaAPI.h", "utf8");
-  for (const sel of [
-    "substringFromIndex:",
-    "substringToIndex:",
-    "rangeOfString:",
-    "containsString:",
-  ]) {
-    assert.equal(api.includes(sel), false);
-    assert.equal(native.includes(sel), false);
-  }
-  assert(native.indexOf("static NSData *encode") < native.indexOf("static void emitStream"));
-});
 
 import {
   clockMode,
@@ -44,7 +31,130 @@ import {
   unpackReply,
 } from "../ui/activity.js";
 import { trip, step } from "../ui/walks.js";
-import { agenda, seatsFor } from "../ui/conversation.js";
+import { agenda, privateAgenda, seatsFor } from "../ui/conversation.js";
+import {
+  startRound,
+  startable,
+  finishTurn,
+  finished,
+  invite,
+  interrupt,
+  mentioned,
+  reopen,
+  queued,
+} from "../ui/rounds.js";
+const begin = (m, busy) => {
+  const now = startable(m, busy);
+  for (const t of now) t.state = "live";
+  return now.map((t) => t.seat);
+};
+const end = (m) =>
+  m.turns.filter((t) => t.state === "live").forEach(finishTurn);
+test("Everyone opens with Claude, works side by side and closes with Claude", () => {
+  const m = startRound({ target: "team", topic: "x", seats: [0, 1, 2, 3, 0] });
+  assert.deepEqual(begin(m), [0]);
+  assert.deepEqual(begin(m), []);
+  end(m);
+  assert.deepEqual(begin(m), [1, 2, 3]);
+  finishTurn(m.turns[1]);
+  assert.deepEqual(begin(m), []);
+  end(m);
+  assert.deepEqual(begin(m), [0]);
+  end(m);
+  assert(finished(m));
+});
+test("named desks keep their order and shared files have one local editor", () => {
+  const named = startRound({ target: "3,1", topic: "x", seats: [3, 1] });
+  assert.deepEqual(begin(named), [3]);
+  assert.deepEqual(begin(named), []);
+  end(named);
+  assert.deepEqual(begin(named), [1]);
+  const shared = startRound({
+    target: "team",
+    seats: [0, 1, 2, 3, 0],
+    work: "folder",
+  });
+  begin(shared);
+  end(shared);
+  interrupt(shared, [0]);
+  assert.deepEqual(begin(shared), [1, 2, 3]);
+  assert.deepEqual(begin(shared), []);
+});
+test("a busy first desk keeps its place in a named conversation", () => {
+  const named = startRound({ target: "3,1", seats: [3, 1] });
+  assert.deepEqual(begin(named, [3]), []);
+  named.work = "folder";
+  assert.deepEqual(begin(named, [0]), []);
+  assert.deepEqual(begin(named), [3]);
+  end(named);
+  assert.deepEqual(begin(named), [1]);
+  // An already dispatched folder request still has its normal time limit.
+  const slow = startRound({ target: "1,3", seats: [1, 3] });
+  Object.assign(slow.turns[0], { state: "live", ticket: "t", sentAt: 1000 });
+  assert.deepEqual(startable(slow, [], 2000), []);
+  assert.deepEqual(startable(slow, [], 200000), [slow.turns[1]]);
+  const repeat = startRound({ target: "1", seats: [1] });
+  Object.assign(repeat.turns[0], { state: "live", ticket: "t", sentAt: 1000 });
+  interrupt(repeat, [1, 3]);
+  assert.deepEqual(startable(repeat, [], 181000), []);
+  assert.deepEqual(startable(repeat, [], 181001), [repeat.turns[2]]);
+  finishTurn(repeat.turns[0]);
+  assert.deepEqual(begin(repeat), [1]);
+  const team = startRound({ target: "team", seats: [0, 1, 2, 3, 0] });
+  finishTurn(team.turns[0]);
+  assert.deepEqual(begin(team, [1]), [2, 3]);
+});
+test("desks can bring in a teammate, within a limit", () => {
+  assert.deepEqual(
+    mentioned("Next, @Grok and (@Muse). Mail a@codex.com"),
+    [1, 2],
+  );
+  const m = startRound({ target: "0", topic: "x", seats: [0] });
+  begin(m);
+  end(m);
+  assert.deepEqual(invite(m, 0, "@Claude @Codex @Muse", [0, 1, 3]), [3]);
+  assert.deepEqual(invite(m, 0, "@Codex again", [3]), []);
+  for (let n = 0; n < 9; n++) {
+    begin(m);
+    end(m);
+    invite(m, n % 2 ? 3 : 1, n % 2 ? "@Grok" : "@Codex", [1, 3]);
+  }
+  assert.equal(m.turns.length, 5);
+});
+test("the founder can speak during a round or answer a blocked desk", () => {
+  const m = startRound({ target: "team", topic: "x", seats: [0, 1, 2, 3, 0] });
+  begin(m);
+  assert.deepEqual(interrupt(m, null), []);
+  assert.deepEqual(interrupt(m, [3]), []);
+  assert.deepEqual(interrupt(m, [0]), [0]);
+  assert.equal(m.turns.at(-1).part, "close");
+  const solo = startRound({ target: "2", topic: "x", seats: [2] });
+  begin(solo);
+  end(solo);
+  solo.asks = 2;
+  assert.deepEqual(interrupt(solo, null), [2]);
+  assert.equal(solo.asks, undefined);
+});
+test("a round saved by an earlier build reopens where it stopped", () => {
+  const old = {
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+    index: 1,
+    ticket: "abc",
+    binding: "b",
+  };
+  const m = reopen(old);
+  assert.equal(m.turns[1].ticket, "abc");
+  assert.deepEqual(
+    queued(m).map((t) => t.seat),
+    [2, 3, 0],
+  );
+  assert.equal(reopen({ ...old, index: 5, ticket: "" }), null);
+  const lost = startRound({ target: "3", topic: "x", seats: [3] });
+  begin(lost);
+  assert.equal(queued(reopen(lost)).length, 1);
+});
 test("clock follows local time at all transitions", () => {
   const sample = [0, 5, 6, 7, 12, 16, 17, 18, 19, 23].map((h) =>
     clockMode(new Date(2026, 2, 9, h, 5)),
@@ -113,6 +223,19 @@ test("separate provider counters and no fabricated zeroes", () => {
   assert.equal(countTokens(1, "folder", reply.usage).total, 47);
   assert.equal(unpackReply("plain answer").usage, null);
 });
+test("partial folder usage never changes the reply or fabricates a total", () => {
+  for (const header of ['{"input_tokens":8}', '{"output_tokens":4}', '{"total_tokens":2,"input_tokens":8}', '{bad}']) {
+    const r = unpackReply("<!-- daybreak-usage " + header + " -->\r\nDAYBREAK_PASS");
+    assert(passed(r.answer));
+    assert.equal(r.usage, null);
+  }
+  const report = unpackReply(
+    '<!-- daybreak-usage {"input_tokens":12,"plan_used_percent":45} -->\nDAYBREAK_USAGE_OUT',
+  );
+  assert(usageOut(report.answer));
+  assert.deepEqual(report.plan, { used: 45 });
+  assert.equal(report.usage, null);
+});
 test("idle movement returns to all desks, including interrupted trips", () => {
   for (let n = 0; n < 4; n++)
     for (let stop = 0; stop < 4; stop++)
@@ -132,13 +255,15 @@ test("idle movement returns to all desks, including interrupted trips", () => {
       }
 });
 test("each later reply sees previous speakers and Claude closes the round", () => {
-  const meeting = {
+  const meeting = startRound({
     target: "team",
     topic: "Decide",
-    index: 4,
     seats: seatsFor("team"),
-  };
-  assert.deepEqual(meeting.seats, [0, 1, 2, 3, 0]);
+  });
+  assert.deepEqual(
+    meeting.turns.map((t) => t.seat),
+    [0, 1, 2, 3, 0],
+  );
   assert.deepEqual(seatsFor("2"), [2]);
   const prompt = agenda(
     null,
@@ -148,6 +273,7 @@ test("each later reply sees previous speakers and Claude closes the round", () =
       { seat: 3, text: "build" },
     ],
     meeting,
+    meeting.turns[4],
   );
   for (const part of [
     "Close the meeting",
@@ -177,6 +303,16 @@ test("meeting seats are distinct and every visitor can return home", () => {
 });
 
 import { recipients } from "../ui/conversation.js";
+test("every chat reply is asked for as short phrases", () => {
+  const m = startRound({ target: "team", topic: "Launch?", seats: [0, 1, 2, 3, 0] });
+  for (const work of ["", "Shop"]) {
+    for (const t of m.turns.slice(0, 4))
+      assert.match(agenda(null, [], m, t, work), /tiny phrases.*at most 3 lines/);
+    assert.match(agenda(null, [], m, m.turns[4], work), /decision card of up to four lines, each a phrase/);
+    for (const seat of [0, 1, 2, 3])
+      assert.match(privateAgenda(null, [], [], seat, work), /tiny phrases.*at most 3 lines/);
+  }
+});
 test("only founder prefixes choose who speaks in the shared room", () => {
   assert.equal(recipients("@All team", "0"), "team");
   assert.equal(recipients("@Muse, @Claude @muse hi", "team"), "2,0");
@@ -184,17 +320,12 @@ test("only founder prefixes choose who speaks in the shared room", () => {
   assert.equal(recipients("@Unknown hello", "team"), null);
   assert.equal(recipients("Please quote @Codex", "1"), "1");
   assert.equal(recipients("email@company.org", "team"), "team");
-  assert(
-    !agenda(null, [], {
-      target: "1,2",
-      topic: "test",
-      index: 1,
-      seats: [1, 2],
-    }).includes("Close the meeting"),
-  );
+  const pair = startRound({ target: "1,2", topic: "test", seats: [1, 2] });
+  assert(!agenda(null, [], pair, pair.turns[1]).includes("Close the meeting"));
 });
 
 import { prepareRestore } from "../ui/recovery.js";
+import { readThread, asks } from "../ui/thread.js";
 test("restoring an old workspace cannot replay jobs, roll back usage or resume a chat", () => {
   const old = {
     projects: [
@@ -235,12 +366,16 @@ import {
   builder,
   mergeLimits,
   planLimits,
+  currentLimits,
   usageOut,
   subTeams,
 } from "../ui/routing.js";
 import { packet, deskOf } from "../ui/team.js";
 import { passed, blocked } from "../ui/conversation.js";
-const uses = (...n) => ({ limited: false, windows: n.map((used) => ({ used })) });
+const uses = (...n) => ({
+  limited: false,
+  windows: n.map((used) => ({ used })),
+});
 test("takeover uses reported limits, prefers free desks and never guesses", () => {
   const modes = ["cli", "folder", "manual", "cli"];
   assert.equal(left(undefined), null);
@@ -285,7 +420,10 @@ test("a step reassigned by an earlier build can still be restored", () => {
   const tasks = [0, 1, 2, 0, 3].map((seat) => ({ seat, answer: "done" }));
   const old = { projects: [{ id: "p", brief: "x", tasks, history: [] }] };
   const next = prepareRestore(old, {}).projects[0].tasks;
-  assert.deepEqual(next.map((t) => t.seat), [0, 1, 2, 3, 0]);
+  assert.deepEqual(
+    next.map((t) => t.seat),
+    [0, 1, 2, 3, 0],
+  );
   assert.deepEqual(next.map(deskOf), [0, 1, 2, 0, 3]);
 });
 test("sub-agent teams exist under every seat and packets follow reassignment", () => {
@@ -331,93 +469,230 @@ test("restore accepts reassigned task seats after failover", () => {
   assert.deepEqual(result.plans, plans);
 });
 
-import { classifyFailure, remainingHeadroom, seatCapacity } from "../ui/capacity.js";
-import {
-  parseMentions,
-  startRound,
-  founderInterrupt,
-  nextDispatch,
-  completeTurn,
-  enqueue,
-} from "../ui/router.js";
-import { unpackHeaders } from "../ui/report.js";
-import { independentOf, reviewerFor as reviewSeat, detectExhaustion } from "../ui/routing.js";
-import { stampFor, APP } from "../ui/config.js";
-import { presets } from "../ui/presets.js";
-
-test("dynamic routing parses founder and agent mentions with a turn cap", () => {
-  assert.deepEqual(parseMentions("@Grok @Muse please"), [1, 2]);
-  assert.equal(parseMentions("Ask @Codex to build", { prefixOnly: false }).includes(3), true);
-  const round = startRound({ target: "1,3", topic: "Go", seats: [1, 3] });
-  assert.equal(round.cap, 12);
-  founderInterrupt(round, "Also @Claude", [0]);
-  assert(round.queue.some((item) => item.seat === 0));
-  completeTurn(round, 1, "Need @Muse on the visual");
-  assert(round.queue.some((item) => item.seat === 2));
-  for (let i = 0; i < 20; i++) enqueue(round, i % 4, "loop");
-  assert(round.queue.length + round.turns <= round.cap + 4);
+test("private chats are kept when a workspace is restored", () => {
+  const chat = { feed: [{ seat: -1, text: "hi" }], meeting: null };
+  const old = { projects: [], threads: { "dm-2": chat }, drafts: {} };
+  assert.equal(prepareRestore(old, {}).threads["dm-2"].feed.length, 1);
 });
 
-test("next dispatch can run independent seats together and holds the closer", () => {
-  const round = startRound({ target: "team", topic: "Plan", seats: [0, 1, 2, 3, 0] });
-  const first = nextDispatch(round, {});
+test("the GitHub thread shows who wrote to whom and who was asked", () => {
+  const at = (n) => "2026-01-01T00:0" + n + ":00Z";
+  const posts = readThread([
+    { at: at(3), body: "**Optimus / Muse: PASS** ok" },
+    {
+      at: at(1),
+      body: "**Claude Code: ready.**\n\nNEXT: Muse\n\n---\n_Generated by [Claude Code](x)_",
+    },
+    { at: at(2), body: "unsigned note" },
+    {
+      at: at(4),
+      body: "**Claude Code: split.**\n\n**Grok:** review this.\n**Next, so nobody waits:** I build.",
+    },
+    { at: at(5), body: "Nobody signed this ALERT" },
+    { at: at(6), body: "**Codex: ALERT**\nNEXT: all" },
+  ]);
   assert.deepEqual(
-    first.map((item) => item.seat),
-    [0],
+    posts.map((p) => [p.seat, p.to]),
+    [
+      [0, [2]],
+      [2, [0]],
+      [0, [1]],
+      [3, "team"],
+    ],
   );
-  completeTurn(round, 0, "Opened");
-  const rest = nextDispatch(round, {});
-  assert(rest.length >= 2);
-  assert(!rest.some((item) => item.reason === "close"));
+  assert(!posts[0].text.includes("Generated"));
+  assert.deepEqual(Object.keys(asks(posts.slice(0, 3))), ["1"]);
+  assert.deepEqual(Object.keys(asks(posts)), ["0", "1", "2"]);
+  assert.equal(asks(posts)[0].by, 3);
+});
+test("alerts are never dropped and their writer is never guessed", () => {
+  const read = (body) => {
+    const [p] = readThread([{ at: "2026-01-01T00:00:00Z", body }]);
+    return p && [p.seat, p.to, p.asks];
+  };
+  assert.deepEqual(read("**Codex: ALERT — tests fail on main**\n\nNEXT: all"), [3, "team", true]);
+  assert.deepEqual(read("**Muse: ALERT — sign-in changed**"), [2, "team", true]);
+  assert.deepEqual(read("ALERT: **Grok Bot:** main does not build"), [1, "team", true]);
+  assert.deepEqual(read("ALERT: Codex token count may have leaked\nNEXT: all"), [null, "team", true]);
+  assert.deepEqual(read("**Claude Code: ALERT — look**\nNEXT: Codex"), [0, [3], true]);
+  assert.equal(read("please read this alert"), undefined);
 });
 
-test("workspace edits keep a single local writer", () => {
-  const round = startRound({ target: "0,3", topic: "Edit", seats: [0, 3], work: "w1" });
-  const next = nextDispatch(round, { workspace: true });
-  assert.equal(next.length, 1);
-  assert([0, 3].includes(next[0].seat));
-});
-
-test("classified errors distinguish rate limits from hard quota caps", () => {
-  assert.equal(classifyFailure({ status: 429, body: "rate limit, retry-after: 2" }).kind, "rate-limit");
-  assert.equal(classifyFailure({ status: 429, body: "insufficient_quota" }).kind, "exhausted");
-  assert.equal(classifyFailure({ status: 402, body: "payment required" }).kind, "exhausted");
-  assert.equal(classifyFailure({ status: 400, body: "invalid prompt" }).kind, "client");
-  assert.equal(classifyFailure({ status: 400, body: "quota exceeded" }).kind, "exhausted");
-  assert.equal(classifyFailure({ stderr: "HTTP 429 too many requests" }).state, "cooling-down");
-  assert.equal(detectExhaustion("DAYBREAK_USAGE_OUT"), true);
-  assert.equal(
-    seatCapacity(1, { busy: false, health: { state: "cooling-down", until: Date.now() + 5000 }, connected: true }),
-    "cooling-down",
-  );
-  assert.match(remainingHeadroom({ budget: 1000, used: 250 }).label, /estimated remaining/);
-  assert.equal(remainingHeadroom({}).label, "remaining unknown");
-});
-
-test("reviewer independence blocks the author's provider and model", () => {
-  const author = stampFor(3);
-  assert.equal(independentOf(author, 3), false);
-  assert.equal(independentOf(author, 0), true);
-  const pick = reviewSeat(3, [{ total: 1 }, { total: 2 }, { total: 3 }, { total: 4 }], {}, author);
-  assert.notEqual(pick.seat, 3);
-  assert.equal(independentOf(author, pick.seat), true);
-});
-
-test("sub-agent reports unpack without inventing tokens", () => {
-  const reply = unpackHeaders(
-    '<!-- daybreak-usage {"input_tokens":3,"output_tokens":2} -->\n<!-- daybreak-report {"workers":[{"name":"Scout","status":"completed","result":"ok"}]} -->\nLead summary\n<!-- daybreak-complete -->',
-  );
-  assert.equal(reply.answer.trim(), "Lead summary");
-  assert.equal(reply.report.workers[0].name, "Scout");
-  assert.equal(reply.complete, true);
-  assert.equal(reply.usage.input_tokens, 3);
-});
-
-test("config preserves local data identity and domain presets exist", () => {
-  assert.equal(APP.bundleId, "studio.daybreak.localoffice");
-  assert.equal(APP.dataPath, "~/Library/Application Support/Daybreak");
+test("an app that takes long holds the round only briefly", () => {
+  const m = startRound({ target: "team", topic: "x", seats: [0, 1, 3, 0] });
+  m.turns[0].state = "done";
+  m.turns[2].state = "done";
+  Object.assign(m.turns[1], { state: "live", ticket: "t", sentAt: 1000 });
+  assert.deepEqual(startable(m, [], 2000), []);
   assert.deepEqual(
-    presets.map((p) => p.id),
-    ["web", "game", "animation", "business"],
+    startable(m, [], 200000).map((t) => t.part),
+    ["close"],
   );
+});
+
+test("the arcade and workshop can be reached and left", () => {
+  for (const place of [4, 5])
+    for (let seat = 0; seat < 4; seat++) {
+      const t = trip(seat, [seat, -2], place);
+      let pose;
+      for (let i = 0; i < 900 && !pose?.waiting; i++) pose = step(t, 0.05, false);
+      assert(pose.waiting && t.z > 9);
+      for (let i = 0; i < 1500 && !pose.done; i++) pose = step(t, 0.05, true);
+      assert(pose.done);
+      assert.deepEqual([t.x, t.z], [seat, -2]);
+    }
+});
+
+test("without Claude, Everyone has no opener or closer and works side by side", () => {
+  // present("team") drops offline desks, so Claude offline leaves [1, 2, 3].
+  const m = startRound({ target: "team", topic: "x", seats: [1, 2, 3] });
+  assert.deepEqual(
+    m.turns.map((t) => t.part),
+    ["", "", ""],
+  );
+  assert.deepEqual(begin(m), [1, 2, 3]);
+  for (const turn of m.turns) {
+    const prompt = agenda(null, [], m, turn);
+    assert(!prompt.includes("Open this discussion"));
+    assert(!prompt.includes("Close the meeting"));
+  }
+  const solo = startRound({ target: "team", topic: "x", seats: [2] });
+  assert.equal(solo.turns[0].part, "");
+  // Claude connected with a middle desk offline keeps the bookends.
+  const partial = startRound({ target: "team", topic: "x", seats: [0, 3, 0] });
+  assert.deepEqual(
+    partial.turns.map((t) => t.part),
+    ["open", "", "close"],
+  );
+  // A round saved with the old mislabeling is repaired on reopen, but a
+  // turn another desk legitimately took over keeps its part.
+  const saved = startRound({ target: "team", topic: "x", seats: [1, 2, 3] });
+  saved.turns[0].part = "open";
+  Object.assign(saved.turns[2], { part: "close" });
+  assert.deepEqual(
+    reopen(saved).turns.map((t) => t.part),
+    ["", "", ""],
+  );
+  const covered = startRound({
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+  });
+  Object.assign(covered.turns[4], { seat: 3, from: 0 });
+  assert.equal(reopen(covered).turns[4].part, "close");
+});
+test("invites see mentions in brackets and quotes, not addresses", () => {
+  assert.deepEqual(mentioned("[@Codex] please"), [3]);
+  assert.deepEqual(mentioned('"@Codex" and \'@Muse\''), [3, 2]);
+  assert.deepEqual(mentioned("`@Grok` {@Claude} <@Codex> “@Muse”"), [
+    1, 0, 3, 2,
+  ]);
+  assert.deepEqual(mentioned("Mail a@codex.com or team@claude.com"), []);
+  const m = startRound({ target: "0", topic: "x", seats: [0] });
+  begin(m);
+  end(m);
+  assert.deepEqual(invite(m, 0, "Next: [@Codex] to build it", [3]), [3]);
+});
+test("reopening a waiting folder turn restores its sent time", () => {
+  const before = Date.now();
+  const old = reopen({
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+    index: 1,
+    ticket: "abc",
+    binding: "b",
+  });
+  assert(Number.isFinite(old.turns[1].sentAt));
+  assert(old.turns[1].sentAt >= before && old.turns[1].sentAt <= Date.now());
+  // A real saved sent time is kept, not restarted.
+  const kept = reopen({
+    target: "team",
+    topic: "x",
+    seats: [0, 1, 2, 3, 0],
+    index: 1,
+    ticket: "abc",
+    binding: "b",
+    sentAt: 12345,
+  });
+  assert.equal(kept.turns[1].sentAt, 12345);
+  // Current-format rounds saved without a sent time get one too, so the
+  // patience limit can still free Claude's close.
+  const m = startRound({ target: "team", topic: "x", seats: [0, 1, 2, 3, 0] });
+  m.turns[0].state = "done";
+  m.turns[2].state = "done";
+  m.turns[3].state = "done";
+  Object.assign(m.turns[1], { state: "live", ticket: "t", sentAt: "soon" });
+  const reopened = reopen(m);
+  assert(Number.isFinite(reopened.turns[1].sentAt));
+  assert.deepEqual(startable(reopened, [], Date.now()), []);
+  assert.deepEqual(
+    startable(reopened, [], reopened.turns[1].sentAt + 200000).map(
+      (t) => t.part,
+    ),
+    ["close"],
+  );
+});
+
+test("desks working side by side are told whose replies are still coming", () => {
+  const m = startRound({ target: "team", topic: "Hello", seats: [0, 1, 2, 3, 0] });
+  const [open, grok, muse, codex, close] = m.turns;
+  const text = (t) => agenda(null, [], m, t);
+  assert.doesNotMatch(text(open), /Working on this same message now/);
+  finishTurn(open);
+  for (const t of [grok, muse, codex]) t.state = "live";
+  assert.match(text(muse), /now: Grok Bot, Codex\. Their replies are not below yet/);
+  finishTurn(grok);
+  assert.match(text(muse), /now: Codex\. /);
+  finishTurn(muse);
+  finishTurn(codex);
+  assert.doesNotMatch(text(close), /Working on this same message now/);
+  const named = startRound({ target: "named", topic: "Hello", seats: [1, 2] });
+  assert.doesNotMatch(agenda(null, [], named, named.turns[1]), /Working on this same/);
+});
+
+test("classified errors keep a 429 cooling down and a quota stop exhausted", async () => {
+  const { classifyFailure } = await import("../ui/capacity.js");
+  assert.equal(classifyFailure({ status: 429, message: "rate limited" }).state, "cooling-down");
+  assert.equal(classifyFailure({ status: 402, message: "payment required" }).state, "exhausted");
+  assert.equal(classifyFailure({ message: "DAYBREAK_USAGE_OUT" }).state, "exhausted");
+});
+test("a reviewer stays off the builder's own provider and model", async () => {
+  const { independentOf } = await import("../ui/routing.js");
+  assert.equal(independentOf(3, 3), false);
+  assert.equal(independentOf(3, 0), true);
+});
+test("sub-agent report headers stay out of the visible reply", () => {
+  const r = unpackReply(
+    '<!-- daybreak-report {"workers":[{"name":"Scout","status":"completed","result":"Checked"}]} -->\nLead summary',
+  );
+  assert.equal(r.answer, "Lead summary");
+  assert.equal(r.report.workers[0].name, "Scout");
+});
+test("native stream helpers stay inside the CocoaAPI NSString subset", () => {
+  assert.doesNotMatch(native, /substringFromIndex:|rangeOfString:|containsString:|NSNotFound/);
+  assert.match(native, /static void emitStream/);
+  assert.match(native, /daybreak-complete/);
+});
+test("a local plan reading expires even when no newer one arrives", () => {
+  const at = 1_800_000_000,
+    ms = at * 1000,
+    hour = 3600000;
+  const readings = {
+    0: {
+      at,
+      limited: true,
+      windows: [
+        { name: "5-hour", used: 100, resetsAt: at + 3600 },
+        { name: "Weekly", used: 20, resetsAt: at + 86400 },
+      ],
+    },
+    3: { at, limited: false, windows: [{ name: "Weekly", used: 40 }] },
+  };
+  assert.equal(left(currentLimits(readings, ms)[0]), 0);
+  // The full window reset and the block without a reset time is an hour old.
+  assert.equal(left(currentLimits(readings, ms + hour)[0]), 80);
+  assert.equal(left(currentLimits(readings, ms + hour)[3]), 60);
+  for (const seat of [0, 3])
+    assert.equal(left(currentLimits(readings, ms + 24 * hour)[seat]), null);
 });

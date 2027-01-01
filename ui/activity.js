@@ -16,6 +16,8 @@ function measure(row, claude) {
     row.total_tokens ?? (valid(input) && valid(output) ? input + output : null);
   if (
     !valid(total) ||
+    (valid(input) && total < input) ||
+    (valid(output) && total < output) ||
     (valid(input) && valid(output) && total < input + output)
   )
     return null;
@@ -65,17 +67,34 @@ function planUsage({ plan_used_percent: used, plan_resets_at: reset } = {}) {
 export function unpackReply(answer) {
   // A sync client may attach real usage from a provider response. Never
   // ask a model to guess or estimate these values from character lengths.
-  const unpacked = unpackHeaders(answer);
-  const tokens =
-    unpacked.usage && countTokens(-1, "folder", unpacked.usage)
-      ? unpacked.usage
-      : null;
-  const plan = unpacked.usage ? planUsage(unpacked.usage) : null;
-  return {
-    answer: unpacked.answer,
-    usage: tokens,
-    report: unpacked.report,
-    complete: unpacked.complete,
-    ...(plan && { plan }),
-  };
+  const split = answer.match(/^<!-- daybreak-usage (.{1,512}) -->\r?\n/);
+  const rest = unpackHeaders(split ? answer.slice(split[0].length) : answer);
+  if (!split)
+    return {
+      answer: rest.answer,
+      usage: null,
+      report: rest.report,
+      complete: rest.complete,
+    };
+  // A reserved header is never part of a challenge response or routing
+  // command. Partial reports must not prevent an exact reply from matching.
+  try {
+    const usage = JSON.parse(split[1]);
+    const tokens = countTokens(-1, "folder", usage),
+      plan = planUsage(usage);
+    return {
+      answer: rest.answer,
+      usage: tokens ? usage : null,
+      report: rest.report,
+      complete: rest.complete,
+      ...(plan && { plan }),
+    };
+  } catch {
+    return {
+      answer: rest.answer,
+      usage: null,
+      report: rest.report,
+      complete: rest.complete,
+    };
+  }
 }

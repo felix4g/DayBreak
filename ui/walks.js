@@ -61,6 +61,28 @@ const places = [
     yaw: 1.6,
     private: true,
   },
+  {
+    label: "At the arcade",
+    path: [
+      [0, 0.23],
+      [0, 6.9],
+      [-3.7, 6.9],
+      [-3.7, 9.4],
+      [-7.62, 9.4],
+    ],
+    yaw: 3.14,
+  },
+  {
+    label: "In the workshop",
+    path: [
+      [0, 0.23],
+      [0, 6.9],
+      [3.7, 6.9],
+      [3.7, 9.7],
+      [7.1, 9.7],
+    ],
+    yaw: 0,
+  },
 ];
 export function trip(seat, home, destination) {
   const place = places[destination];

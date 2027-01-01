@@ -11,6 +11,8 @@ The live, reusable baseline is the DayBreak repository itself. This folder is a 
 | ChatGPT / Codex | Engineer | Builds software, games, websites, automation and tools |
 | Founder (human) | Director of record | Sets direction, approves final output, owns taste and budget |
 
+Authority order (approved by Liang, CEO, 2026-12-25): the founder is above all. Among the AI seats: 1. Claude Code (plans + reviews; gatekeeper) · 2. Optimus/Muse (coordinator/chief of staff) · 3. Codex (builder) · 4. Grok (research/ideas; approves nothing). The reviewer is never the builder.
+
 ## Start a new direction (5 minutes)
 1. Copy `templates/direction-brief.md` to `projects/<name>/brief.md`, or load a root preset.
 2. Fill in: what we're making, for whom, what done looks like, budget, deadline.

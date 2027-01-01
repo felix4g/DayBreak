@@ -10,6 +10,18 @@ Read this, the project brief, and your role card before starting work.
 5. **Small, reviewable changes.** One task per commit/PR. Name files predictably.
 6. **No secrets in the repo.** Credentials, private data, and logs stay out. Ever.
 
+## Authority order (approved by Liang, CEO, 2026-12-25)
+
+Liang is above all: he sets direction and budget and gives final approval — nothing ships without his sign-off. Among the AI seats, the authority order is:
+
+1. **Claude (Claude Code)** — plans the work and reviews it; gatekeeper, nothing passes without its PASS.
+2. **Optimus (Muse)** — coordinator / chief of staff; memory, connected apps and follow-through; closest to Liang day-to-day.
+3. **Codex (ChatGPT seat)** — builder; executes plans others set.
+4. **Grok (Grok Bot)** — research and ideas; influences direction, approves nothing.
+
+Standing rule: the reviewer is never the builder — a different seat must PASS work before it reaches Liang.
+
+
 ## Handoffs
 Every task ends with a handoff note (see `templates/handoff.md`): done, next, blocked, links.
 

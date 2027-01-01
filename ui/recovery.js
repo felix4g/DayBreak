@@ -1,3 +1,4 @@
+import { readable } from "./conversation.js";
 import { settleDesks } from "./team.js";
 // Restore content without reactivating a provider or rewinding usage.
 export function prepareRestore(snapshot, current) {
@@ -10,7 +11,7 @@ export function prepareRestore(snapshot, current) {
     invalid();
   const next = JSON.parse(JSON.stringify(snapshot));
   settleDesks(next.projects);
-  const ids = new Set(["general"]);
+  const ids = new Set(["general", "dm-0", "dm-1", "dm-2", "dm-3"]);
   for (const p of next.projects) {
     if (
       typeof p?.id !== "string" ||
@@ -40,13 +41,10 @@ export function prepareRestore(snapshot, current) {
     if (thread) {
       if (
         !Array.isArray(thread.feed) ||
-        thread.feed.some(
-          (m) =>
-            ![-2, -1, 0, 1, 2, 3].includes(m?.seat) ||
-            typeof m.text !== "string",
-        )
+        thread.feed.some((m) => ![-2, -1, 0, 1, 2, 3].includes(m?.seat))
       )
         invalid();
+      thread.feed = readable(thread.feed);
       if (thread.meeting)
         thread.feed.push({
           seat: -2,
@@ -68,10 +66,7 @@ export function prepareRestore(snapshot, current) {
     drafts,
     draft: typeof next.draft === "string" ? next.draft : "",
     chatOpen: next.chatOpen !== false,
-    exhausted: current.exhausted || {},
-    health: current.health,
+    boardHidden: next.boardHidden === true,
     failoverOn: current.failoverOn,
-    budgets: current.budgets,
-    workers: current.workers,
   };
 }

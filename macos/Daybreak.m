@@ -60,10 +60,11 @@ static BOOL confirmQuit(void){
 static NSString *folderFor(NSInteger n){ return [prefs stringForKey:key(@"folder",n)]; }
 #include "Workspace.h"
 static NSString *apiKey(NSInteger n){return env(n==1?@"XAI_API_KEY":@"MODEL_API_KEY");}
-static NSString *cliName(NSInteger n){return n==0?@"claude":@"codex";}
+static NSString *cliName(NSInteger n){return @[@"claude",@"grok",@"muse",@"codex"][n];}
+static NSString *toolName(NSInteger n){return @[@"Claude Code",@"Grok Build",@"Muse Code",@"Codex"][n];}
 static NSArray *binPaths(void){
     NSMutableArray *paths=[NSMutableArray array];
-    NSArray *base=@[@"~/.local/bin",@"~/.volta/bin",@"~/.npm-global/bin",@"~/.bun/bin",@"~/.asdf/shims",
+    NSArray *base=@[@"~/.local/bin",@"~/.volta/bin",@"~/.npm-global/bin",@"~/.bun/bin",@"~/.asdf/shims",@"~/.grok/bin",
         @"/opt/homebrew/bin",@"/usr/local/bin",@"/usr/bin",@"/bin",@"/usr/sbin",@"/sbin"];
     for(NSUInteger i=0;i<base.count;i++) [paths addObject:[base[i] stringByExpandingTildeInPath]];
     NSString *node=join(NSHomeDirectory(),@".nvm/versions/node");
@@ -75,6 +76,9 @@ static NSArray *binPaths(void){
 }
 static NSString *findCLI(NSInteger n){
     NSArray *paths=binPaths();
+    // The Codex app carries the same tool and shares its sign-in.
+    if(n==3)paths=[[[paths componentsJoinedByString:@":"] stringByAppendingString:
+        @":/Applications/Codex.app/Contents/Resources:/Applications/ChatGPT.app/Contents/Resources"] componentsSeparatedByString:@":"];
     for(NSUInteger i=0;i<paths.count;i++){
         NSString *p=join(paths[i],cliName(n));struct stat st;
         if([files() isExecutableFileAtPath:p] && stat(p.fileSystemRepresentation,&st)==0 && S_ISREG(st.st_mode))return p;
@@ -85,16 +89,19 @@ static NSString *mode(NSInteger n){
     if([prefs boolForKey:key(@"manual",n)])return @"manual";
     if(n==0||n==3)return findCLI(n)?@"cli":@"manual";
     if(folderFor(n).length)return @"folder";
+    // Muse Code has its own paid plan, so it runs only if the owner chose it.
+    if((n==1||[prefs boolForKey:key(@"direct",n)])&&findCLI(n))return @"cli";
     if([env(@"DAYBREAK_MODEL_APIS") isEqualToString:@"1"] && apiKey(n).length)return @"api";
     return @"manual";
 }
 // The local tools use their own sign-ins. Keys never reach them.
 static NSDictionary *cliEnvironment(void){
     NSMutableDictionary *e=[[NSProcessInfo processInfo].environment mutableCopy];
-    NSArray *keys=@[@"OPENAI_API_KEY",@"ANTHROPIC_API_KEY",@"XAI_API_KEY",@"MODEL_API_KEY",@"CLAUDECODE",@"ANTHROPIC_API_KEY_FD",@"ANTHROPIC_AUTH_TOKEN",@"OPENAI_BASE_URL",@"ANTHROPIC_BASE_URL",@"CLAUDE_CODE_USE_BEDROCK",@"CLAUDE_CODE_USE_VERTEX",@"CLAUDE_CODE_USE_FOUNDRY",@"CODEX_API_KEY"];
+    NSArray *keys=@[@"OPENAI_API_KEY",@"ANTHROPIC_API_KEY",@"XAI_API_KEY",@"MODEL_API_KEY",@"CLAUDECODE",@"ANTHROPIC_API_KEY_FD",@"ANTHROPIC_AUTH_TOKEN",@"OPENAI_BASE_URL",@"ANTHROPIC_BASE_URL",@"CLAUDE_CODE_USE_BEDROCK",@"CLAUDE_CODE_USE_VERTEX",@"CLAUDE_CODE_USE_FOUNDRY",@"CODEX_API_KEY",
+        @"META_API_KEY",@"GROK_DEPLOYMENT_KEY",@"GROK_CLI_CHAT_PROXY_BASE_URL"];
     for(NSUInteger i=0;i<keys.count;i++) [e removeObjectForKey:keys[i]];
     e[@"PATH"]=[binPaths() componentsJoinedByString:@":"];
-    e[@"CLAUDE_CODE_SKIP_PROMPT_HISTORY"]=@"1";e[@"NO_COLOR"]=@"1";
+    e[@"CLAUDE_CODE_SKIP_PROMPT_HISTORY"]=@"1";e[@"NO_COLOR"]=@"1";e[@"GROK_DISABLE_AUTOUPDATER"]=@"1";
     return e;
 }
 // Return only when the tool has exited, so the next desk never shares the
@@ -108,68 +115,96 @@ static void stopTask(NSTask *cli){
 static NSTask *working[4];
 #include "Capacity.h"
 static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error);
+static NSString *const NO_REPLY=@"No complete reply came back. Try again.";
+// Say what the tool itself reported, so a failure is never a mystery.
+static NSString *failure(NSInteger n,NSString *why){
+    why=[why stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if(!why.length)return NO_REPLY;
+    if(limitText(why))return limitError(n);
+    const char *c=why.lowercaseString.UTF8String;
+    if(c&&(strstr(c,"not signed in")||strstr(c,"not logged in")||strstr(c,"/login")||strstr(c,"log in again")||strstr(c,"sign in again")||
+        strstr(c,"login expired")||strstr(c,"authentication_error")||strstr(c,"401 unauthorized")))
+        return [NSString stringWithFormat:@"Sign-in needed. %@ is signed out on this Mac. Connect it again.",toolName(n)];
+    if(why.length>300)why=[[why substringToIndex:300] stringByAppendingString:@"…"];
+    return [NSString stringWithFormat:@"%@ reported: %@",toolName(n),why];
+}
+// A plain chat turn. The tool answers in text and cannot open files here.
+// Grok can search the web, which is its job on the team.
+static NSArray *chatArguments(NSInteger n,NSString *source){
+    if(n==0)return @[@"-p",@"--output-format",@"stream-json",@"--verbose",@"--tools",@"",@"--strict-mcp-config",@"--no-session-persistence"];
+    if(n==1)return @[@"--no-auto-update",@"--prompt-file",source,@"--output-format",@"json",@"--tools",@"web_search",
+        @"--deny",@"MCPTool(*)",@"--permission-mode",@"dontAsk",@"--no-subagents",@"--no-memory",@"--no-plan"];
+    if(n==2)return @[@"exec",@"--json",@"--prompt-file",source,@"--disable-write",@"--disable-shell",@"--disable-reminders",
+        @"--disable-request-user-input",@"--no-foreign-personal-context",@"--no-session-log"];
+    return @[@"exec",@"--json",@"--ephemeral",@"--skip-git-repo-check",@"--sandbox",@"read-only",@"--ignore-user-config",@"-"];
+}
+// Grok Build has no status command. Its sign-in is this file.
+static BOOL grokSignedIn(void){
+    NSString *home=env(@"GROK_HOME");
+    if(!home.length)home=join(NSHomeDirectory(),@".grok");
+    NSDictionary *saved=dictOf(decode([NSData dataWithContentsOfFile:join(home,@"auth.json")]));
+    return [saved count]>0;
+}
 // access is empty for an isolated text turn, or read / edit in the workspace.
 static NSString *callCLI(NSInteger n,BOOL probe,NSString *prompt,NSString *access,NSString **err){
     NSString *shared=nil;BOOL edit=[access isEqualToString:@"edit"];
     if(access.length && !(shared=workspacePath())){*err=@"The shared workspace is unavailable. Choose it again in Connections.";return nil;}
+    if(shared&&(n==1||n==2)){*err=@"This desk replies in text and cannot open the shared workspace.";return nil;}
     NSString *cmd=findCLI(n);
-    if(!cmd){*err=@"The command-line tool could not be found. Check Connections.";return nil;}
+    if(!cmd){*err=[NSString stringWithFormat:@"%@ is not installed on this Mac. Connect it in Connections.",toolName(n)];return nil;}
+    if(probe&&n==1){if(grokSignedIn())return @"OK";*err=failure(n,@"not signed in");return nil;}
     NSString *tmp=join(NSTemporaryDirectory(),[NSUUID UUID].UUIDString);
     if(![files() createDirectoryAtPath:tmp withIntermediateDirectories:NO attributes:nil error:NULL]){
         *err=@"Could not open a temporary workspace.";return nil;
     }
-    NSString *source=join(tmp,@"input"), *dest=join(tmp,@"reply"), *diag=join(tmp,@"stderr"), *wd=join(tmp,@"work");
+    NSString *source=join(tmp,@"input"), *dest=join(tmp,@"reply"), *problems=join(tmp,@"problems"), *wd=join(tmp,@"work");
     NSString *answer=nil;
     @try {
         BOOL ok=[files() createDirectoryAtPath:wd withIntermediateDirectories:NO attributes:nil error:NULL]
           &&[files() createFileAtPath:source contents:bytes(prompt) attributes:nil]
           &&[files() createFileAtPath:dest contents:bytes(@"") attributes:nil]
-          &&[files() createFileAtPath:diag contents:bytes(@"") attributes:nil];
+          &&[files() createFileAtPath:problems contents:bytes(@"") attributes:nil];
         if(!ok){*err=@"Could not create the request files."; return nil;}
         NSFileHandle *input=[NSFileHandle fileHandleForReadingAtPath:source];
         NSFileHandle *output=[NSFileHandle fileHandleForWritingAtPath:dest];
-        NSFileHandle *errors=[NSFileHandle fileHandleForWritingAtPath:diag];
-        if(!input||!output||!errors){*err=@"Could not access the request files.";return nil;}
+        NSFileHandle *trouble=[NSFileHandle fileHandleForWritingAtPath:problems];
+        if(!input||!output||!trouble){*err=@"Could not access the request files.";return nil;}
         NSTask *cli=[NSTask new];cli.executableURL=[NSURL fileURLWithPath:cmd];
         cli.currentDirectoryURL=[NSURL fileURLWithPath:shared?:wd];
-        if(probe)cli.arguments=n==0?@[@"auth",@"status"]:@[@"login",@"status"];
+        if(probe)cli.arguments=n==0?@[@"auth",@"status"]:n==2?@[@"usage"]:@[@"login",@"status"];
         else if(shared)cli.arguments=workspaceArguments(n,edit);
-        else cli.arguments=n==0?
-           @[@"-p",@"--output-format",@"stream-json",@"--verbose",@"--tools",@"",@"--strict-mcp-config",@"--no-session-persistence"]:
-           @[@"exec",@"--json",@"--ephemeral",@"--skip-git-repo-check",@"--sandbox",@"read-only",@"--ignore-user-config",@"-"];
-        cli.environment=cliEnvironment();cli.standardInput=input;cli.standardOutput=output;cli.standardError=errors;
-        BOOL launched=[cli launchAndReturnError:NULL];[input closeFile];[output closeFile];[errors closeFile];
+        else cli.arguments=chatArguments(n,source);
+        cli.environment=cliEnvironment();cli.standardInput=input;cli.standardOutput=output;cli.standardError=trouble;
+        BOOL launched=[cli launchAndReturnError:NULL];[input closeFile];[output closeFile];[trouble closeFile];
         if(!launched){*err=@"Could not launch the tool. Check the installation and sign in.";return nil;}
         if(!probe)@synchronized(stamps){working[n]=cli;}
         int remaining=probe?120:shared?18000:3000;
-        NSUInteger seen=0, seenErr=0;
+        NSUInteger seenOut=0, seenErr=0;
         while(cli.isRunning && remaining-->0){
+            if(!probe){
+                NSString *outNow=readText([NSData dataWithContentsOfFile:dest])?:@"";
+                NSString *errNow=readText([NSData dataWithContentsOfFile:problems])?:@"";
+                if(textBytes(outNow)>seenOut){emitStream(n,clipText(textFromByte(outNow,seenOut),4000),NO);seenOut=textBytes(outNow);}
+                if(textBytes(errNow)>seenErr){emitStream(n,clipText(textFromByte(errNow,seenErr),2000),YES);seenErr=textBytes(errNow);}
+            }
             usleep(100000);
-            NSString *partial=readText([NSData dataWithContentsOfFile:dest]);
-            NSUInteger now=textBytes(partial);
-            if(now>seen){emitStream(n,textFromByte(partial,seen),NO);seen=now;}
-            NSString *partialErr=readText([NSData dataWithContentsOfFile:diag]);
-            NSUInteger nowErr=textBytes(partialErr);
-            if(nowErr>seenErr){emitStream(n,textFromByte(partialErr,seenErr),YES);seenErr=nowErr;}
         }
         if(cli.isRunning){
-            stopTask(cli);*err=@"The tool took too long to reply. Check its sign-in or use an app handoff.";return nil;
+            stopTask(cli);*err=@"The tool took too long to reply. Try again.";return nil;
         }
         [cli waitUntilExit];
-        NSString *stderrText=readText([NSData dataWithContentsOfFile:diag])?:@"";
-        if(textBytes(stderrText)>seenErr)emitStream(n,textFromByte(stderrText,seenErr),YES);
         if(cli.terminationStatus!=0&&!probe){
             // A failed turn can still carry its reason and the plan windows.
             NSString *why=nil;cliReply(n,readText([NSData dataWithContentsOfFile:dest])?:@"",&why);
-            if([why hasPrefix:@"Limit reached"]){*err=why;return nil;}
+            if(!why.length||[why isEqual:NO_REPLY]){
+                NSArray *lines=[[readText([NSData dataWithContentsOfFile:problems]) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] componentsSeparatedByString:@"\n"];
+                NSString *last=lines.count?lines[lines.count-1]:@"";
+                why=failure(n,last.length?last:[NSString stringWithFormat:@"it stopped with code %d.",cli.terminationStatus]);
+            }
+            *err=why;return nil;
         }
-        if(cli.terminationStatus!=0){
-            NSString *detail=stderrText.length?stderrText:@"Check the tool version, sign-in and quota, or paste an app reply.";
-            *err=[NSString stringWithFormat:@"%@ exited with code %d. %@",cliName(n),cli.terminationStatus,clipText(detail,1200)];
-            return nil;
-        }
+        if(cli.terminationStatus!=0){*err=failure(n,@"not signed in");return nil;}
         answer=probe?@"OK":readText([NSData dataWithContentsOfFile:dest]);
-        if(!probe && stderrText.length && !answer.length){*err=stderrText;return nil;}
     } @finally {
         if(!probe)@synchronized(stamps){working[n]=nil;}
         [files() removeItemAtPath:tmp error:NULL];
@@ -190,19 +225,41 @@ static NSDictionary *measures(id raw) {
     return out;
 }
 static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error){
-    NSString *answer=nil;NSMutableArray *usage=[NSMutableArray array];
+    NSString *answer=nil,*why=@"";NSMutableArray *usage=[NSMutableArray array];
     if(n==0){
         NSArray *lines=[text componentsSeparatedByString:@"\n"];
-        BOOL refused=NO;
         for(NSUInteger j=0;j<lines.count;j++){
             NSDictionary *event=dictOf(decode(bytes(lines[j])));
             if([event[@"type"] isEqual:@"rate_limit_event"])readClaudeLimits(dictOf(event[@"rate_limit_info"]));
             if(![event[@"type"] isEqual:@"result"])continue;
-            if([event[@"is_error"] boolValue]){refused=limitText(str(event[@"result"]));continue;}
+            if([event[@"is_error"] boolValue]){why=str(event[@"result"]);continue;}
             answer=str(event[@"result"]);
             [usage addObject:measures(event[@"usage"])];
         }
-        if(!answer.length&&refused){*error=limitError(n);return nil;}
+    }else if(n==1){
+        NSDictionary *result=dictOf(decode(bytes(text)));
+        NSArray *lines=[text componentsSeparatedByString:@"\n"];
+        for(NSUInteger j=lines.count;!result&&j>0;j--)result=dictOf(decode(bytes(lines[j-1])));
+        if([result[@"type"] isEqual:@"error"]||[numOf(result[@"is_error"]) boolValue]){
+            why=str(result[@"message"]);if(!why.length)why=str(result[@"error"]);if(!why.length)why=str(result[@"text"]);
+        }else{
+            answer=str(result[@"text"]);if(!answer.length)answer=str(result[@"result"]);
+            if(answer.length)[usage addObject:measures(result[@"usage"])];
+        }
+    }else if(n==2){
+        NSArray *lines=[text componentsSeparatedByString:@"\n"];
+        for(NSUInteger j=0;j<lines.count;j++){
+            NSDictionary *event=dictOf(decode(bytes(lines[j]))),*load=dictOf(event[@"payload"]);NSString *kind=str(event[@"payload_type"]);
+            if([kind isEqual:@"run.terminal.completed"])answer=str(load[@"text"]);
+            else if([kind hasPrefix:@"run.terminal."])why=str(load[@"reason"]);
+            if(![kind isEqual:@"run.usage"]||![load[@"models"] isKindOfClass:[NSArray class]])continue;
+            NSArray *models=load[@"models"];
+            for(NSUInteger k=0;k<models.count;k++){
+                NSDictionary *m=dictOf(models[k]);NSMutableDictionary *used=[measures(m) mutableCopy];
+                if(numOf(m[@"cached_tokens"]))used[@"cached_input_tokens"]=m[@"cached_tokens"];
+                [usage addObject:used];
+            }
+        }
     }else if(n==3){
         NSArray *lines=[text componentsSeparatedByString:@"\n"];
         BOOL complete=NO;
@@ -210,8 +267,8 @@ static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error){
             NSDictionary *event=decode(bytes(lines[j]));
             if(![event isKindOfClass:[NSDictionary class]])continue;
             if([event[@"type"] isEqual:@"turn.failed"]){
-                NSString *why=str(dictOf(event[@"error"])[@"message"]);
-                *error=limitText(why)?limitError(n):@"Codex could not complete the turn.";return nil;}
+                *error=failure(n,str(dictOf(event[@"error"])[@"message"]));return nil;}
+            if([event[@"type"] isEqual:@"error"])why=str(event[@"message"]);
             if([event[@"type"] isEqual:@"item.completed"] && [event[@"item"][@"type"] isEqual:@"agent_message"])
                 answer=str(event[@"item"][@"text"]);
             if([event[@"type"] isEqual:@"turn.completed"]){
@@ -220,7 +277,8 @@ static NSDictionary *cliReply(NSInteger n,NSString *text,NSString **error){
         }
         if(!complete)answer=nil;
     }
-    if(!answer.length || answer.length>64000){*error=@"Check the CLI version and sign-in. No completed reply under 64,000 characters was found.";return nil;}
+    if(!answer.length){*error=failure(n,why);return nil;}
+    if(answer.length>64000){*error=@"The reply is longer than 64,000 characters. Ask for a shorter one.";return nil;}
     return @{@"answer":answer,@"usage":usage};
 }
 // Link only the two exact task directories. A chooser avoids guessing which
@@ -276,24 +334,52 @@ static NSString *setupTicket(NSInteger n) {
     return @"";
 }
 
+// Grok Bot starts a routine when its private address is called. The address and
+// key stay in one private file on this Mac, never in the workspace or a prompt.
+// A desk can wear the owner's own .vrm character. The copy never leaves this Mac.
+static NSString *characterFile(NSInteger n){return join(join(store.stringByDeletingLastPathComponent,@"Characters"),[key(@"desk",n) stringByAppendingString:@".vrm"]);}
+static NSData *readCharacter(NSString *path,NSString **err){
+    struct stat st;
+    if(!path.length||lstat(path.fileSystemRepresentation,&st)||!S_ISREG(st.st_mode)){*err=@"Choose a .vrm character file.";return nil;}
+    if(st.st_size>64000000){*err=@"Choose a character smaller than 64 MB.";return nil;}
+    NSData *data=[NSData dataWithContentsOfFile:path];
+    if(data.length>64000000){*err=@"Choose a character smaller than 64 MB.";return nil;}
+    if(data.length<28||memcmp(data.bytes,"glTF",4)){*err=@"This is not a VRM character file.";return nil;}
+    return data;
+}
+static NSString *wakeFile(void){return join(store.stringByDeletingLastPathComponent,@"GrokBot.json");}
+static BOOL wakeAddress(NSString *s){
+    NSURL *url=[NSURL URLWithString:s];NSString *host=url.host.lowercaseString;
+    if(s.length>600||![url.scheme isEqual:@"https"]||!host.length)return NO;
+    // A routine address is a plain path. The key goes in a header, never here.
+    if(url.user||url.password||url.port||url.query||url.fragment||url.path.length<2)return NO;
+    NSArray *owners=@[@"grok.com",@"x.ai",@"cursor.sh",@"cursor.com"];
+    for(NSUInteger i=0;i<owners.count;i++)
+        if([host isEqual:owners[i]]||[host hasSuffix:[@"." stringByAppendingString:owners[i]]])return YES;
+    return NO;
+}
+static NSDictionary *wakeSettings(void){
+    NSDictionary *w=store.length?dictOf(decode([NSData dataWithContentsOfFile:wakeFile()])):nil;
+    return wakeAddress(str(w[@"url"]))&&str(w[@"key"]).length?w:nil;
+}
 static NSDictionary *connection(NSInteger n){
     NSString *kind=mode(n),*folder=folderFor(n);
     if([kind isEqualToString:@"folder"]){
         NSString *name=folder.lastPathComponent;
-        return @{@"mode":kind,@"label":[@"Sync folder · " stringByAppendingString:name],@"folder":name,@"binding":[prefs stringForKey:key(@"binding",n)]?:name,
+        return @{@"mode":kind,@"wake":[NSNumber numberWithBool:n==1&&wakeSettings()!=nil],@"label":[@"Sync folder · " stringByAppendingString:name],@"folder":name,@"binding":[prefs stringForKey:key(@"binding",n)]?:name,
         @"info":@"Assignments are written to the selected folder. Set up the agent to read and reply there. Folder selection alone does not connect an account."};
     }
     if([kind isEqualToString:@"cli"]){
         NSString *error=nil;
-        if(callCLI(n,YES,@"",@"",&error))return @{@"mode":kind,@"label":n==0?@"Claude Code":@"Codex CLI",
-           @"info":@"Signed in on this Mac. Daybreak uses the installed tool and its existing plan limits."};
-        return @{@"mode":@"manual",@"label":@"Sign-in unverified",@"info":n==0?@"Sign in to Claude Code and check connections again.":@"Sign in to the Codex CLI and check connections again."};
+        if(callCLI(n,YES,@"",@"",&error))return @{@"mode":kind,@"label":toolName(n),
+           @"info":@"Signed in on this Mac. Replies come from your own account and use its plan limits."};
+        return @{@"mode":@"manual",@"label":@"Signed out",@"installed":@YES,@"info":[NSString stringWithFormat:@"%@ is installed but signed out.",toolName(n)]};
     }
     if([kind isEqualToString:@"api"])return @{@"mode":kind,@"label":n==1?@"Grok model API":@"Muse Spark API",
        @"info":@"Using separate developer API access. Provider charges may apply. No consumer app history is shared."};
-    NSString *info=@"Copy assignments to the app and paste the replies here.";
-    if((n==0||n==3)&&![prefs boolForKey:key(@"manual",n)])info=[NSString stringWithFormat:@"The %@ tool was not found. Install the CLI or use the app handoff.",cliName(n)];
-    return @{@"mode":@"manual",@"label":@"App handoff",@"info":info};
+    if([prefs boolForKey:key(@"manual",n)])return @{@"mode":@"manual",@"label":@"Turned off",@"off":@YES,@"info":@"You turned this connection off."};
+    return @{@"mode":@"manual",@"label":@"Not connected",@"info":n==2?@"Link the task folder your Muse can open, or use Muse Code.":
+        [NSString stringWithFormat:@"%@ is not installed on this Mac.",toolName(n)]};
 }
 static void reportConnections(Reply reply){
     dispatch_group_t grp=dispatch_group_create();
@@ -303,7 +389,7 @@ static void reportConnections(Reply reply){
             @autoreleasepool {
                 NSDictionary *record=nil;
                 @try {record=connection(i);}
-                @catch(id problem){record=@{@"mode":@"manual",@"label":@"Check tool",@"info":@"Connection check failed. Use a manual handoff."};}
+                @catch(id problem){record=@{@"mode":@"manual",@"label":@"Check tool",@"info":@"Connection check failed. Quit and reopen Daybreak, then check again."};}
                 @synchronized(reports){reports[@(i).stringValue]=record;}
             }
         });
@@ -316,10 +402,8 @@ static NSDictionary *dispatchFile(NSInteger n,NSString *prompt,NSString **error)
     NSString *folder=folderFor(n);char ticket[29];unsigned char idBytes[14];arc4random_buf(idBytes,14);
     for(int i=0;i<14;i++)snprintf(&ticket[2*i],3,"%02x",idBytes[i]);
     NSString *job=[NSString stringWithUTF8String:ticket];
-    if(folder.length && [bytes(prompt) writeToFile:join(folder,[job stringByAppendingString:@".task.md"]) atomically:YES]){
-        [bytes(prompt) writeToFile:join(folder,@"team.md") atomically:YES];
+    if(folder.length && [bytes(prompt) writeToFile:join(folder,[job stringByAppendingString:@".task.md"]) atomically:YES])
         return @{@"ticket":job};
-    }
     *error=@"Could not write the assignment. Check the sync folder and its permissions.";return nil;
 }
 static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
@@ -328,23 +412,34 @@ static NSDictionary *readReply(NSInteger n,NSString *ticket,NSString **error){
         *error=@"Check the task ID and reconnect the folder.";return nil;
     }
     NSString *path=join(folder,[ticket stringByAppendingString:@".reply.md"]);
-    NSString *donePath=join(folder,[ticket stringByAppendingString:@".reply.done"]);
     int fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0){if(errno==ENOENT)return [NSDictionary dictionary];*error=@"Could not open the reply. Check folder permissions.";return nil;}
     struct stat statbuf;
     if(fstat(fd,&statbuf)!=0 || !S_ISREG(statbuf.st_mode) || statbuf.st_size>256000){close(fd);*error=@"The reply must be a plain text file under 256 KB.";return nil;}
     NSString *stamp=[NSString stringWithFormat:@"%lld:%ld:%ld",(long long)statbuf.st_size,(long)statbuf.st_mtimespec.tv_sec,statbuf.st_mtimespec.tv_nsec];
-    BOOL marked=[files() fileExistsAtPath:donePath];
     @synchronized(stamps){
-        if(!marked && ![stamp isEqualToString:stamps[path]]){stamps[path]=stamp;close(fd);return [NSDictionary dictionary];}
-        stamps[path]=stamp;
+        if(![stamp isEqualToString:stamps[path]]){
+            stamps[path]=stamp;
+            // A finished reply can carry a completion marker. Read it now
+            // instead of waiting for a second identical stamp.
+            size_t peek=(size_t)statbuf.st_size;char *tmp=malloc(peek+1);
+            if(tmp){
+                ssize_t got=read(fd,tmp,peek);close(fd);
+                NSString *early=got==(ssize_t)peek?readText([NSData dataWithBytes:tmp length:peek]):nil;
+                free(tmp);
+                if(hasText(early,"<!-- daybreak-complete -->") && early.length<=64000)
+                    return @{@"answer":early};
+                return [NSDictionary dictionary];
+            }
+            close(fd);return [NSDictionary dictionary];
+        }
     }
     size_t size=(size_t)statbuf.st_size;char *buf=malloc(size+1);if(!buf){close(fd);*error=@"Could not read the reply.";return nil;}
     ssize_t length=read(fd,buf,size);close(fd);
     NSString *result=length==(ssize_t)size?readText([NSData dataWithBytes:buf length:size]):nil;
     free(buf);
     if(!result||result.length>64000){*error=@"Use UTF-8 text up to 64,000 characters.";return nil;}
-    return result.length?@{@"answer":result,@"complete":@(marked || hasText(result,"<!-- daybreak-complete -->"))}:[NSDictionary dictionary];
+    return result.length?@{@"answer":result}:[NSDictionary dictionary];
 }
 static void resultFor(NSInteger seat,NSDictionary *value,NSString *error,Reply reply){
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -352,9 +447,34 @@ static void resultFor(NSInteger seat,NSDictionary *value,NSString *error,Reply r
         reply(value,error);
     });
 }
+static BOOL openHelper(NSString *name){
+    NSString *path=join([NSBundle mainBundle].resourcePath,[name stringByAppendingString:@".command"]);
+    return [files() fileExistsAtPath:path]&&[[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]];
+}
 static BOOL allowedURL(NSString *s){
     return [@[@"https://grok.com/product/bot",@"https://muse.ai/",@"https://chatgpt.com/codex",@"https://claude.ai/new"] containsObject:s] ||
     ([s hasPrefix:@"grokbot://app/v1/prompt?text="] && s.length<13000);
+}
+// The public thread where the desks coordinate. Read only, without a sign-in.
+// Change both values when you reuse Daybreak with another repository.
+#define THREAD_OWNER @"felix4g"
+#define THREAD_REPO @"felix4g/DayBreak"
+// Anyone can comment on a public repository, so keep the owner's posts only.
+#define THREAD_ISSUE @"1"
+#define THREAD_POSTS 30
+// The owner's posts on the coordination issue. Other issues are left out.
+static NSDictionary *threadPosts(NSData *data,NSInteger code){
+    if(code!=200||!data||data.length>4000000)return nil;
+    id all=decode(data);if(![all isKindOfClass:[NSArray class]])return nil;
+    NSMutableArray *items=[NSMutableArray array];
+    for(NSUInteger i=0;i<[(NSArray *)all count];i++){
+        NSDictionary *c=dictOf(((NSArray *)all)[i]);NSString *body=str(c[@"body"]),*at=str(c[@"created_at"]);
+        if(!body.length||!at.length||![dictOf(c[@"user"])[@"login"] isEqual:THREAD_OWNER])continue;
+        if(![str(c[@"issue_url"]) hasSuffix:@"/issues/" THREAD_ISSUE])continue;
+        if(body.length>6000)body=[body substringToIndex:6000];
+        [items addObject:@{@"body":body,@"at":at}];
+    }
+    return @{@"items":items,@"more":[NSNumber numberWithBool:[(NSArray *)all count]==100]};
 }
 @protocol WKScriptMessageHandlerWithReply <NSObject>
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message replyHandler:(Reply)reply;
@@ -378,10 +498,7 @@ static BOOL allowedURL(NSString *s){
             NSString *answer=nil,*error=nil;NSDictionary *used=nil;
             @try {
                 NSInteger code=[(NSHTTPURLResponse *)response statusCode];
-                if(err || code!=200){
-                    NSString *body=clipText(readText(data)?:@"",800);
-                    error=[NSString stringWithFormat:@"HTTP %ld. %@",(long)code,body.length?body:@"The provider did not accept this request. Check the network, API access and quota."];
-                }
+                if(err || code!=200)error=@"The provider did not accept this request. Check the network, API access and quota.";
                 else {
                     NSDictionary *json=decode(data);used=measures(json[@"usage"]);
                     if(n==1){
@@ -404,6 +521,48 @@ static BOOL allowedURL(NSString *s){
     [session finishTasksAndInvalidate];
 }
 
+// Start the owner's Grok Bot routine. Accepted means it began, not finished.
+- (BOOL)wake:(NSString *)ticket prompt:(NSString *)prompt{
+    NSDictionary *w=wakeSettings();if(!w)return NO;
+    NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:w[@"url"]]];
+    req.HTTPMethod=@"POST";req.timeoutInterval=20;
+    req.HTTPBody=encode(@{@"ticket":ticket,@"reply_file":[ticket stringByAppendingString:@".reply.md"],@"task":prompt});
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [req setValue:[@"Bearer " stringByAppendingString:w[@"key"]] forHTTPHeaderField:@"Authorization"];
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
+    __block BOOL started=NO;dispatch_semaphore_t done=dispatch_semaphore_create(0);
+    [[session dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *response,NSError *err){
+        NSInteger code=err?0:[(NSHTTPURLResponse *)response statusCode];
+        started=code>=200&&code<300;dispatch_semaphore_signal(done);
+    }] resume];
+    [session finishTasksAndInvalidate];
+    dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC));
+    return started;
+}
+- (void)readThread:(Reply)reply{[self readThread:reply page:1 found:@[]];}
+// Reads back until it has enough posts, three pages at most.
+- (void)readThread:(Reply)reply page:(NSInteger)page found:(NSArray *)found{
+    NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://api.github.com/repos/" THREAD_REPO @"/issues/comments?sort=created&direction=desc&per_page=100&page=%ld",(long)page]]];
+    req.timeoutInterval=20;
+    [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration] delegate:self delegateQueue:nil];
+    [[session dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *response,NSError *err){
+        @autoreleasepool {
+            NSDictionary *posts=nil;
+            @try {if(!err)posts=threadPosts(data,[(NSHTTPURLResponse *)response statusCode]);} @catch(id e){posts=nil;}
+            NSMutableArray *all=[NSMutableArray array];NSArray *fresh=posts[@"items"];
+            for(NSUInteger i=0;i<found.count;i++)[all addObject:found[i]];
+            for(NSUInteger i=0;i<fresh.count&&all.count<THREAD_POSTS;i++)[all addObject:fresh[i]];
+            BOOL more=[posts[@"more"] boolValue]&&all.count<THREAD_POSTS&&page<3;
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(!posts&&page==1)reply(nil,@"Could not read the GitHub thread. Daybreak tries again soon.");
+                else if(more)[self readThread:reply page:page+1 found:all];
+                else reply(@{@"items":all},nil);
+            });
+        }
+    }] resume];
+    [session finishTasksAndInvalidate];
+}
 - (void)handle:(NSDictionary *)q reply:(Reply)reply {
     NSString *action=str(q[@"action"]);NSDictionary *p=q[@"params"];
     if(![p isKindOfClass:[NSDictionary class]]){reply(nil,@"Invalid request.");return;}
@@ -456,7 +615,25 @@ static BOOL allowedURL(NSString *s){
             }
         });return;
     }
+    if([action isEqual:@"thread"]){[self readThread:reply];return;}
     if([action isEqual:@"status"]){reportConnections(reply);return;}
+    if([action isEqual:@"connectAll"]){
+        if(jobs){reply(nil,@"Wait for active work to finish.");return;}
+        for(NSInteger i=0;i<4;i++)[prefs setBool:NO forKey:key(@"manual",i)];
+        if(openHelper(@"Connect Everyone"))reply([NSDictionary dictionary],nil);
+        else reply(nil,@"Could not open the setup window.");
+        return;
+    }
+    if([action isEqual:@"wake"]){
+        NSString *url=[str(p[@"url"]) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        NSString *secret=[str(p[@"key"]) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if([secret hasPrefix:@"Bearer "])secret=[secret componentsSeparatedByString:@" "][1];
+        if(!url.length&&!secret.length)[files() removeItemAtPath:wakeFile() error:NULL];
+        else if(!wakeAddress(url)){reply(nil,@"Paste the POST to address from your Grok Bot routine.");return;}
+        else if(!secret.length||secret.length>2000||[[secret componentsSeparatedByString:@"\n"] count]>1){reply(nil,@"Paste the key from the same routine.");return;}
+        else if(!writePrivate(encode(@{@"url":url,@"key":secret}),wakeFile())){reply(nil,@"Could not save the routine on this Mac.");return;}
+        reportConnections(reply);return;
+    }
     if([action isEqual:@"external"]){
         NSString *link=str(p[@"url"]);
         if(allowedURL(link) && [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:link]])reply([NSDictionary dictionary],nil);
@@ -510,12 +687,37 @@ static BOOL allowedURL(NSString *s){
     if(![p[@"seat"] isKindOfClass:[NSNumber class]]){reply(nil,@"Select a desk.");return;}
     NSInteger n=[p[@"seat"] integerValue];
     if(n<0||n>=4){reply(nil,@"Invalid desk.");return;}
-    if([action isEqual:@"login"] && (n==0||n==3)){
+    if([action isEqual:@"character"]){
+        // "keep" follows only after the office has drawn the chosen file.
+        static NSData *picked=nil;static NSInteger pickedFor=-1;
+        NSString *op=str(p[@"op"]),*path=characterFile(n),*err=nil;NSData *data=nil;
+        if([op isEqual:@"load"]){
+            if([files() fileExistsAtPath:path])data=readCharacter(path,&err);
+        }else if([op isEqual:@"choose"]){
+            NSOpenPanel *panel=[NSOpenPanel openPanel];panel.message=@"Choose a .vrm character for this desk. It stays on this Mac.";
+            panel.canChooseFiles=YES;panel.canChooseDirectories=NO;panel.allowsMultipleSelection=NO;panel.allowedFileTypes=@[@"vrm"];
+            if([panel runModal]!=1){reply([NSDictionary dictionary],nil);return;}
+            data=readCharacter(panel.URL.path.stringByResolvingSymlinksInPath,&err);picked=data;pickedFor=n;
+        }else if([op isEqual:@"keep"]){
+            NSData *chosen=pickedFor==n?picked:nil;picked=nil;
+            if(!chosen||!privateDirectory(@"Characters")||!writePrivate(chosen,path))err=@"Could not save this character on your Mac. It will be gone when you quit.";
+        }else if([op isEqual:@"discard"]){
+            picked=nil;
+        }else if([op isEqual:@"clear"]){
+            picked=nil;
+            if([files() fileExistsAtPath:path]&&![files() removeItemAtPath:path error:NULL])err=@"Could not remove this character.";
+        }else err=@"Invalid character request.";
+        if(err)reply(nil,err);
+        else if(data)reply(@{@"body":[data base64EncodedStringWithOptions:0]},nil);
+        else reply([NSDictionary dictionary],nil);
+        return;
+    }
+    if([action isEqual:@"login"]){
         if(active[n]){reply(nil,@"Wait for this desk to finish.");return;}
-        if(!findCLI(n)){reply(nil,@"Install this CLI on your Mac first, then check connections.");return;}
-        NSString *path=join([NSBundle mainBundle].resourcePath,n==0?@"Claude Login.command":@"Codex Login.command");
-        if([[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]])reply([NSDictionary dictionary],nil);
-        else reply(nil,@"Sign in with the CLI, then check connections.");
+        [prefs setBool:NO forKey:key(@"manual",n)];
+        if(n==2)[prefs setBool:YES forKey:key(@"direct",n)];
+        if(openHelper([@"Connect " stringByAppendingString:toolName(n)]))reply([NSDictionary dictionary],nil);
+        else reply(nil,@"Could not open the setup window.");
         return;
     }
     if([action isEqual:@"configure"]){
@@ -536,6 +738,7 @@ static BOOL allowedURL(NSString *s){
             [prefs setBool:NO forKey:key(@"manual",n)];
         } else if([option isEqual:@"disable"]||[option isEqual:@"enable"]){
             [prefs removeObjectForKey:key(@"folder",n)];
+            [prefs setBool:NO forKey:key(@"direct",n)];
             [prefs setBool:[option isEqual:@"disable"] forKey:key(@"manual",n)];
         } else {reply(nil,@"Invalid connection.");return;}
         reportConnections(reply);return;
@@ -567,7 +770,7 @@ static BOOL allowedURL(NSString *s){
     NSString *access=str(p[@"access"]);
     if(access.length){
         NSString *current=workspaceInfo()[@"id"];
-        if(![kind isEqual:@"cli"] || (![access isEqual:@"read"]&&![access isEqual:@"edit"]) ||
+        if(![kind isEqual:@"cli"] || (n!=0&&n!=3) || (![access isEqual:@"read"]&&![access isEqual:@"edit"]) ||
            !current.length || ![current isEqual:p[@"workspace"]]){
             reply(nil,@"The shared workspace changed. Review it in Connections and start again.");return;
         }
@@ -585,7 +788,11 @@ static BOOL allowedURL(NSString *s){
         @autoreleasepool {
             NSString *error=nil;NSDictionary *result=nil;
             @try{
-                if([kind isEqual:@"folder"])result=dispatchFile(n,prompt,&error);
+                if([kind isEqual:@"folder"]){
+                    result=dispatchFile(n,prompt,&error);
+                    if(result&&n==1&&wakeSettings())
+                        result=@{@"ticket":result[@"ticket"],@"woke":[NSNumber numberWithBool:[self wake:result[@"ticket"] prompt:prompt]]};
+                }
                 else {
                     NSString *output=callCLI(n,NO,prompt,access,&error);
                     if(!error)result=cliReply(n,output,&error);

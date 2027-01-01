@@ -2,14 +2,15 @@
 // from a project, user-selected agent folder, or provider response.
 #include <time.h>
 
-static NSString *recoveryDirectory(void){
-    NSString *dir=join(store.stringByDeletingLastPathComponent,@"Recovery");
+static NSString *privateDirectory(NSString *name){
+    NSString *dir=join(store.stringByDeletingLastPathComponent,name);
     struct stat m;
     const char *path=dir.fileSystemRepresentation;
     if((mkdir(path,0700) && errno!=EEXIST) || lstat(path,&m) ||
        !S_ISDIR(m.st_mode) || m.st_uid!=getuid() || chmod(path,0700))return nil;
     return dir;
 }
+static NSString *recoveryDirectory(void){return privateDirectory(@"Recovery");}
 static BOOL writePrivate(NSData *data, NSString *path){
     if(!data || !path)return NO;
     struct stat m;

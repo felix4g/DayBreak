@@ -6,10 +6,10 @@ DayBreak is a clean, reusable, direction-agnostic multi-AI company baseline. One
 
 | Seat | Role | Official route |
 |---|---|---|
-| Claude | Directs and reviews | Local Claude Code CLI |
-| Grok Bot | Researches | Official app, private synced folder |
-| Muse | Designs | Official app, private synced folder |
+| Claude | Plans and reviews | Local Claude Code CLI |
+| Muse / Optimus | Coordinates and designs | Official app, private synced folder |
 | ChatGPT / Codex | Builds | Local Codex CLI |
+| Grok Bot | Researches | Official app, private synced folder, or local Grok Build |
 
 The founder sets direction, approves final output, and owns taste and budget. The reviewer is never the builder, and independent review never falls back onto the author's own provider and model.
 

@@ -19,3 +19,6 @@ Recovery/
 team.md
 *.private.*
 .claude/settings.local.json
+*.blend1
+art/preview.png
+__pycache__/

@@ -32,6 +32,7 @@ typedef void (^Reply)(id,NSString *);
 - (BOOL)hasSuffix:(NSString *)s;
 - (BOOL)hasPrefix:(NSString *)s;
 - (BOOL)isEqualToString:(NSString *)s;
+- (NSString *)substringToIndex:(NSUInteger)n;
 - (NSUInteger)length;
 - (NSInteger)integerValue;
 - (const char *)fileSystemRepresentation;
@@ -68,6 +69,7 @@ typedef void (^Reply)(id,NSString *);
 + (instancetype)dictionary;
 + (instancetype)dictionaryWithObjects:(const id [])objects forKeys:(const id [])keys count:(NSUInteger)cnt;
 - (id)objectForKeyedSubscript:(id)key;
+- (NSUInteger)count;
 @end
 @interface NSMutableDictionary : NSDictionary
 + (instancetype)dictionary;
@@ -77,6 +79,8 @@ typedef void (^Reply)(id,NSString *);
 @interface NSData : NSObject
 + (instancetype)dataWithContentsOfFile:(NSString *)file;
 + (instancetype)dataWithBytes:(const void *)bytes length:(NSUInteger)len;
+- (const void *)bytes;
+- (NSString *)base64EncodedStringWithOptions:(NSUInteger)opts;
 - (NSUInteger)length;
 - (BOOL)writeToFile:(NSString *)path atomically:(BOOL)atomic;
 @end
@@ -88,6 +92,11 @@ typedef void (^Reply)(id,NSString *);
 + (instancetype)fileURLWithPath:(NSString *)p;
 + (instancetype)URLWithString:(NSString *)s;
 - (NSString *)path;
+- (NSString *)user;
+- (NSString *)password;
+- (NSNumber *)port;
+- (NSString *)query;
+- (NSString *)fragment;
 - (NSString *)scheme;
 - (NSString *)host;
 - (NSString *)absoluteString;
